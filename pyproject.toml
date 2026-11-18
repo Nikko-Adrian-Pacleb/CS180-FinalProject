@@ -1,0 +1,24 @@
+[project]
+name = "sandevistan"
+version = "0.1.0"
+description = "CS180 final project: world-anchored afterimage trails (the Sandevistan effect) from ordinary video."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "opencv-python>=4.9"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+rvm = ["torch", "torchvision"]        # Robust Video Matting (learned matting, off the shelf)
+mediapipe = ["mediapipe"]             # CPU person segmentation (off the shelf)
+
+[project.scripts]
+sandevistan = "sandevistan.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["sandevistan*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

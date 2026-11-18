@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.DS_Store
+
+# Footage, clip directories and renders are large: keep them out of git.
+data/
+outputs/
+models/
+*.mp4
+*.mov
