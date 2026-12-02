@@ -1,9 +1,13 @@
+import cv2
+import numpy as np
 import pytest
 
 from sandevistan.timeline import SmoothToggle
-from sandevistan.timewarp import WorldClock
+from sandevistan.timewarp import WorldBuffer, WorldClock
+from synthetic import Scene
 
 DT = 1 / 30
+I3 = np.eye(3)
 
 
 def _drive(clock, toggle, seconds, t0=0.0, log=None):
@@ -82,3 +86,93 @@ def test_full_and_heat():
     for _ in range(6):
         clock.update(DT, 1.0, True)
     assert clock.full and clock.lag == pytest.approx(0.5) and clock.heat == 1.0
+
+
+# ----------------------------------------------------------------- WorldBuffer
+def _flat(value, shape=(90, 160)):
+    return np.full((*shape, 3), value, np.uint8)
+
+
+def _no_person(shape=(90, 160)):
+    return np.zeros(shape, np.float32)
+
+
+@pytest.mark.parametrize(
+    "interp,frame_pos,expected",
+    [("nearest", 2.4, 20), ("nearest", 2.6, 30), ("blend", 2.25, 22.5), ("flow", 2.25, 22.5)],
+)
+def test_buffer_shows_the_world_at_the_requested_time(interp, frame_pos, expected):
+    buf = WorldBuffer(interp)
+    for i in range(6):
+        buf.push(_flat(10 * i), _no_person(), I3, i * DT)
+    out = buf.render(frame_pos * DT, _flat(200))
+    assert np.abs(out.astype(float) - expected).max() <= 1.0
+
+
+def test_trim_keeps_only_what_the_world_still_needs():
+    buf = WorldBuffer()
+    for i in range(10):
+        buf.push(_flat(i), _no_person(), I3, i * DT)
+    buf.trim(6.5 * DT)
+    assert len(buf) == 4  # frames 6-9: 6 is still needed to render 6.5
+    buf.trim(9 * DT)
+    assert len(buf) == 1
+
+
+@pytest.mark.parametrize("interp", ["nearest", "blend", "flow"])
+def test_slowed_world_lines_up_with_the_moving_camera(interp):
+    sc = Scene()
+    cams = [sc.cam(tx=4 * k, ty=-2 * k, rot_deg=0.15 * k, zoom=1 + 0.004 * k) for k in range(13)]
+    frames = [sc.render(c, None)[0] for c in cams]
+    buf = WorldBuffer(interp)
+    for k, f in enumerate(frames):
+        H = cams[k] @ np.linalg.inv(cams[k - 1]) if k else I3
+        buf.push(f, _no_person((sc.h, sc.w)), H, k * DT)
+
+    out = buf.render(9.5 * DT, frames[12])  # the (static) world ~3 frames ago, seen from today's camera
+    b = 30
+    err = np.abs(out.astype(float) - frames[12].astype(float))[b:-b, b:-b].mean()
+    unregistered = np.abs(frames[9].astype(float) - frames[12].astype(float))[b:-b, b:-b].mean()
+    assert err < 0.25 * unregistered
+
+
+def test_past_person_is_replaced_by_the_live_background():
+    sc = Scene()
+    ox, oy = sc.offset
+    shots = [sc.render(sc.cam(), (ox + 150 + 12 * k, oy + 190)) for k in range(9)]
+    buf = WorldBuffer()
+    for k, (f, m) in enumerate(shots):
+        buf.push(f, m, I3, k * DT)
+    live, live_mask = shots[8]
+    out = buf.render(3 * DT, live)
+
+    past_frame, past_mask = shots[3]
+    region = (past_mask > 0.5) & (live_mask < 0.01)  # where they were, but aren't any more
+    assert region.sum() > 500
+    assert np.abs(out[region].astype(float) - live[region].astype(float)).mean() < 2
+    # Sensitivity: the raw past frame there shows the person, not the background.
+    assert np.abs(past_frame[region].astype(float) - live[region].astype(float)).mean() > 20
+
+
+def _textured_square(bg, x, y=150, s=60):
+    tex = cv2.resize(np.random.default_rng(3).integers(0, 255, (s // 5, s // 5, 3), dtype=np.uint8), (s, s),
+                     interpolation=cv2.INTER_CUBIC)
+    M = np.float32([[1, 0, x], [0, 1, y]])
+    h, w = bg.shape[:2]
+    m = cv2.warpAffine(np.ones((s, s), np.float32), M, (w, h))[..., None]
+    return (bg * (1 - m) + cv2.warpAffine(tex, M, (w, h)) * m).astype(np.uint8)
+
+
+def test_flow_in_betweens_move_things_instead_of_cross_fading():
+    sc = Scene()
+    bg, _ = sc.render(sc.cam(), None)
+    a, b, halfway = (_textured_square(bg, x) for x in (200, 208, 204))
+    roi = (slice(140, 220), slice(190, 278))
+    errs = {}
+    for interp in ("flow", "blend"):
+        buf = WorldBuffer(interp)
+        buf.push(a, _no_person((sc.h, sc.w)), I3, 0.0)
+        buf.push(b, _no_person((sc.h, sc.w)), I3, DT)
+        out = buf.render(0.5 * DT, b)
+        errs[interp] = np.abs(out[roi].astype(float) - halfway[roi].astype(float)).mean()
+    assert errs["flow"] < 0.5 * errs["blend"], errs

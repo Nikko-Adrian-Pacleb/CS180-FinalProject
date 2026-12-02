@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MOTION_MODES = ("homography", "dense", "none")
+TIME_INTERP = ("flow", "blend", "nearest")
 
 
 @dataclass
