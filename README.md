@@ -61,7 +61,7 @@ While the effect is on, the world slows down but the person doesn't. Anything th
 
 In live mode, **T** cycles the world speed. The HUD shows the speed, how far behind the world is, and a heat bar.
 
-**Overheat.** Slow motion makes the world fall further behind every second: at `--time-scale 0.25` it loses 0.75 s per second. When the lag reaches `--max-lag`, the effect overheats. It shuts itself off, the world fast-forwards back, and Space does nothing until the world has caught up. In video mode, a range that's too long ends early and the run prints a warning.
+**Overheat.** Slow motion makes the world fall further behind every second: at `--time-scale 0.25` it loses 0.75 s per second. When the lag reaches `--max-lag`, the effect overheats. It shuts itself off, the world fast-forwards back, and Space does nothing until the world has caught up. In video mode, a range that's too long ends early and the run prints a warning. That includes `--always`: with the defaults, the effect switches off about 5.3 s in (`max-lag / (1 − time-scale)`). Raise `--max-lag`, or use `--time-scale 1` for the original effect with no time limit.
 
 **Memory.** Past frames are kept at the processing size, about W × H × 4 bytes each. At 960×540 and 30 fps, the default 4 s buffer is about 250 MB. For large videos, use `--max-width` or a lower `--max-lag`.
 

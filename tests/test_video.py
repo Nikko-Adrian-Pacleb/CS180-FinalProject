@@ -65,3 +65,4 @@ def test_video_warns_when_a_range_overheats(tmp_path, capsys):
     process_video(src, dst, Schedule.from_ranges("0.2-end"), cfg, seg, quiet=True)
     err = capsys.readouterr().err
     assert "overheat" in err.lower() and "--max-lag" in err
+    assert "--time-scale 1" in err  # how to get the original, unlimited effect (e.g. with --always)

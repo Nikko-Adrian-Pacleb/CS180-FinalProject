@@ -68,7 +68,8 @@ def process_video(
 
             if effect.overheated and not was_overheated:
                 print(f"{'' if quiet else chr(10)}  overheated at t={t:.2f}s: the world fell {cfg.max_lag:g}s behind,"
-                      " so the effect switched off early. Shorten the range or raise --max-lag.", file=sys.stderr)
+                      " so the effect switched off early. Shorten the range, raise --max-lag, or use"
+                      " --time-scale 1 for the original effect without slow motion.", file=sys.stderr)
             was_overheated = effect.overheated
 
             if preview:
