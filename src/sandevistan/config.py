@@ -56,3 +56,14 @@ class EffectConfig:
     # Mask
     mask_dilate: int = 2
     """Pixels to grow the person mask so no green fringe shows on their edges."""
+
+    # Time dilation
+    time_scale: float = 0.25
+    """World speed while the effect is on: 1 = normal speed, 0 = frozen. The
+    person always moves in real time."""
+    max_lag: float = 4.0
+    """Longest the world may fall behind real time, in seconds. Reaching it
+    overheats the effect. Memory: about W x H x 4 bytes per buffered frame."""
+    time_interp: str = "flow"
+    """How the slowed world is filled in between real frames: 'flow'
+    (motion-compensated), 'blend' (cross-fade) or 'nearest' (stepped)."""

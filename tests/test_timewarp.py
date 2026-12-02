@@ -2,9 +2,11 @@ import cv2
 import numpy as np
 import pytest
 
+from sandevistan.config import EffectConfig
+from sandevistan.effect import SandevistanEffect, render_debug
 from sandevistan.timeline import SmoothToggle
 from sandevistan.timewarp import WorldBuffer, WorldClock
-from synthetic import Scene
+from synthetic import OracleSegmenter, Scene
 
 DT = 1 / 30
 I3 = np.eye(3)
@@ -176,3 +178,118 @@ def test_flow_in_betweens_move_things_instead_of_cross_fading():
         out = buf.render(0.5 * DT, b)
         errs[interp] = np.abs(out[roi].astype(float) - halfway[roi].astype(float)).mean()
     assert errs["flow"] < 0.5 * errs["blend"], errs
+
+
+# ------------------------------------------------------- the effect, time-bent
+def _ball(frame, x, y, r=10):
+    """A black ball: high contrast against the (fairly bright) synthetic background."""
+    out = frame.copy()
+    cv2.circle(out, (int(round(x)), int(round(y))), r, (0, 0, 0), -1, cv2.LINE_AA)
+    return out
+
+
+def test_world_slows_down_but_the_person_does_not():
+    sc = Scene()
+    ox, oy = sc.offset
+    still, still_mask = sc.render(sc.cam(), (ox + 480, oy + 200))  # someone standing on the right
+    seg = OracleSegmenter()
+    seg.next_mask = still_mask
+    eff = SandevistanEffect(EffectConfig(transition=0.0, time_scale=0.25, glow_strength=0.0), seg, start_active=True)
+    ref = SandevistanEffect(EffectConfig(transition=0.0, time_scale=1.0, glow_strength=0.0), seg, start_active=True)
+    by = 100
+    for k in range(24):  # a ball flies left to right at 6 px per frame
+        frame = _ball(still, 60 + 6 * k, by)
+        out = eff.process(frame, k * DT, DT)
+        out_ref = ref.process(frame, k * DT, DT)
+
+    # 24 frames at quarter speed: the world has only advanced ~5 frames.
+    world_x = 60 + 6 * 5
+    moved = np.abs(eff.world_frame.astype(int) - still.astype(int)).max(axis=2)[by - 12:by + 13] > 80
+    assert abs(np.nonzero(moved)[1].mean() - world_x) < 3
+    # The composite shows the slowed ball, where the normal effect shows plain background.
+    win = (slice(by - 6, by + 7), slice(world_x - 6, world_x + 7), 1)
+    assert np.abs(out[win].astype(float) - out_ref[win].astype(float)).mean() > 40
+
+
+def test_time_scale_one_leaves_the_background_live():
+    sc = Scene()
+    ox, oy = sc.offset
+    seg = OracleSegmenter()
+    eff = SandevistanEffect(EffectConfig(transition=0.0, time_scale=1.0), seg, start_active=True)
+    for k in range(5):
+        f, m = sc.render(sc.cam(tx=3 * k), (ox + 200 + 9 * k, oy + 190))
+        seg.queue.append(m)
+        eff.process(f, k * DT, DT)
+        assert eff.world_frame is f
+    assert len(eff.world) == 0 and eff.clock.lag == 0.0
+
+
+def _still_scene():
+    sc = Scene()
+    ox, oy = sc.offset
+    f, m = sc.render(sc.cam(), (ox + 300, oy + 190))
+    seg = OracleSegmenter()
+    seg.next_mask = m
+    return f, seg
+
+
+def test_overheat_shuts_the_effect_off_until_the_schedule_lets_go():
+    f, seg = _still_scene()
+    eff = SandevistanEffect(EffectConfig(transition=0.1, time_scale=0.0, max_lag=0.5), seg)
+    frame_no = iter(range(1000))
+
+    def step(active):
+        eff.set_active(active)  # what video mode does every frame
+        eff.process(f, next(frame_no) * DT, DT)
+
+    for _ in range(30):  # asked for 1 s, but a frozen world hits 0.5 s of lag after ~0.55 s
+        step(True)
+    assert eff.overheated and not eff.toggle.active and eff.clock.lag == 0.0
+    step(True)  # the schedule still asks for it: stays off
+    assert not eff.toggle.active
+    step(False)  # the range is over, so the latch lets go
+    assert not eff.overheated
+    step(True)
+    assert eff.toggle.active
+
+
+def test_overheat_cools_down_before_space_works_again():
+    f, seg = _still_scene()
+    eff = SandevistanEffect(EffectConfig(transition=0.3, time_scale=0.0, max_lag=0.5), seg)
+    frame_no = iter(range(1000))
+
+    def step():
+        eff.process(f, next(frame_no) * DT, DT)
+
+    eff.toggle_effect()  # Space
+    for _ in range(60):
+        step()
+        if eff.overheated:
+            break
+    assert eff.overheated
+    step()
+    assert eff.clock.lag > 0.0  # still fast-forwarding back
+    eff.toggle_effect()  # Space while cooling down: ignored
+    step()
+    assert not eff.toggle.active
+    for _ in range(15):
+        step()
+    assert eff.clock.lag == 0.0 and not eff.overheated
+    eff.toggle_effect()
+    step()
+    assert eff.toggle.active
+
+
+def test_debug_view_marks_where_the_live_frame_fills_the_slowed_world():
+    sc = Scene()
+    ox, oy = sc.offset
+    seg = OracleSegmenter()
+    eff = SandevistanEffect(EffectConfig(transition=0.0, time_scale=0.25), seg, start_active=True)
+    for k in range(12):
+        f, m = sc.render(sc.cam(), (ox + 150 + 12 * k, oy + 190))
+        seg.queue.append(m)
+        out = eff.process(f, k * DT, DT)
+    region = (eff.world.ghost > 0.9) & (eff.mask < 0.01)  # filled from live, but not the live person
+    assert region.sum() > 200
+    d = render_debug(out, eff)[region].astype(float) - out[region].astype(float)
+    assert d[:, 0].mean() > 30 and d[:, 2].mean() <= 0  # tinted cyan

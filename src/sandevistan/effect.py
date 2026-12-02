@@ -11,12 +11,14 @@ from .config import EffectConfig
 from .motion import CameraMotionEstimator, MotionEstimate
 from .segmentation import MaskRefiner, Segmenter
 from .timeline import SmoothToggle
+from .timewarp import WorldBuffer, WorldClock
 from .trail import AfterimageTrail
 
 
 class SandevistanEffect:
-    """segment -> estimate camera motion -> refine mask -> warp + extend trail
-    -> grade background green -> composite trail -> put the person back on top.
+    """segment -> estimate camera motion -> refine mask -> slow the world down
+    -> warp + extend trail -> grade the (slowed) background green -> composite
+    trail -> put the live person back on top.
     """
 
     def __init__(self, cfg: EffectConfig, segmenter: Segmenter, start_active: bool = False):
@@ -26,6 +28,13 @@ class SandevistanEffect:
         self.refiner = MaskRefiner(cfg.mask_dilate)
         self.motion = CameraMotionEstimator(cfg.motion_mode, cfg.feature_width, cfg.flow_width)
         self.trail = AfterimageTrail(cfg)
+        self.clock = WorldClock(cfg.time_scale, cfg.max_lag)
+        self.world = WorldBuffer(cfg.time_interp, cfg.flow_width)
+        self.world_frame: np.ndarray | None = None
+        """Background source of the last frame: the slowed world, or the live frame."""
+        self.overheated = False
+        """Latched when the world falls ``max_lag`` behind; see ``process``."""
+        self._requested = start_active
         self.phase = 0.0
         self.mask: np.ndarray | None = None
         self.last_motion: MotionEstimate | None = None
@@ -39,14 +48,20 @@ class SandevistanEffect:
         return self.toggle.eased
 
     def toggle_effect(self) -> None:
-        self.toggle.toggle()
+        if self.overheated:
+            return  # cooling down: wait for the world to catch up
+        self._requested = not self._requested
 
     def set_active(self, active: bool) -> None:
-        self.toggle.set(active)
+        self._requested = bool(active)
 
     def set_motion_mode(self, mode: str) -> None:
         self.cfg.motion_mode = mode
         self.motion.mode = mode
+
+    def set_time_scale(self, scale: float) -> None:
+        self.cfg.time_scale = scale
+        self.clock.scale = scale
 
     def clear_trail(self) -> None:
         self.trail.reset()
@@ -56,6 +71,8 @@ class SandevistanEffect:
         self.refiner.reset()
         self.motion.reset()
         self.trail.reset()
+        self.clock.reset()
+        self.world.reset()
         w, h = size
         ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
         r2 = ((xs - w / 2) / (w / 2)) ** 2 + ((ys - h / 2) / (h / 2)) ** 2
@@ -70,6 +87,11 @@ class SandevistanEffect:
         tm = self.timings
         t0 = time.perf_counter()
 
+        # After an overheat the effect stays off until the world has caught up
+        # and nothing is asking for it (Space released / the video range over).
+        if self.overheated and self.clock.lag <= 0.0 and not self._requested:
+            self.overheated = False
+        self.toggle.set(self._requested and not self.overheated)
         k = self.toggle.update(dt)
         engaged = not self.toggle.idle
 
@@ -81,6 +103,8 @@ class SandevistanEffect:
         mask = self.refiner(raw, frame_bgr, None if motion.is_identity else motion.warp)
         self.mask = mask
         t3 = time.perf_counter()
+        world = self._bend_time(frame_bgr, mask, motion, timestamp_s, dt, k, engaged)
+        t3b = time.perf_counter()
 
         if engaged:
             self.trail.advance(motion)
@@ -93,10 +117,36 @@ class SandevistanEffect:
             self.trail.reset()
         t4 = time.perf_counter()
 
-        out = self.composite(frame_bgr, mask, k)
+        out = self.composite(frame_bgr, mask, k, world)
         t5 = time.perf_counter()
-        tm.update(segment=t1 - t0, motion=t2 - t1, mask=t3 - t2, trail=t4 - t3, composite=t5 - t4, total=t5 - t0)
+        tm.update(segment=t1 - t0, motion=t2 - t1, mask=t3 - t2, time=t3b - t3, trail=t4 - t3b,
+                  composite=t5 - t4, total=t5 - t0)
         return out
+
+    def _bend_time(self, frame_bgr: np.ndarray, mask: np.ndarray, motion: MotionEstimate,
+                   timestamp_s: float, dt: float, k: float, engaged: bool) -> np.ndarray:
+        """Advance the world clock and return the background source: the world
+        ``lag`` seconds ago re-rendered from the current camera, or the live
+        frame when the world isn't behind."""
+        lag = self.clock.update(dt, k, self.toggle.active)
+        if self.clock.full and self.toggle.active:
+            # Overheat: shut off (the world fast-forwards back during the fade)
+            # and stay off until the latch lets go.
+            self.overheated = True
+            self._requested = False
+            self.toggle.set(False)
+        world_t = timestamp_s - lag
+        if (engaged and self.cfg.time_scale < 1.0) or lag > 0.0:
+            self.world.push(frame_bgr, mask, motion.H, timestamp_s)
+            self.world.trim(world_t)
+        elif len(self.world):
+            self.world.reset()
+        if lag > 1e-3:
+            self.world_frame = self.world.render(world_t, frame_bgr)
+        else:
+            self.world.ghost = None
+            self.world_frame = frame_bgr
+        return self.world_frame
 
     # -------------------------------------------------------------- rendering
     def grade_green(self, f: np.ndarray) -> np.ndarray:
@@ -110,19 +160,27 @@ class SandevistanEffect:
         r = 0.32 * l * l + 0.008
         return cv2.merge([b, g, r])
 
-    def composite(self, frame_bgr: np.ndarray, mask: np.ndarray, k: float) -> np.ndarray:
+    def composite(self, frame_bgr: np.ndarray, mask: np.ndarray, k: float,
+                  world_bgr: np.ndarray | None = None) -> np.ndarray:
+        """Grade ``world_bgr`` (the background source, default: the live
+        frame) green, lay the trail over it, and put the live person on top."""
         if k <= 1e-4:
             return frame_bgr
         cfg = self.cfg
         f = frame_bgr.astype(np.float32)
         f *= 1.0 / 255.0
+        if world_bgr is None or world_bgr is frame_bgr:
+            base = f
+        else:
+            base = world_bgr.astype(np.float32)
+            base *= 1.0 / 255.0
         g = cfg.green_strength * k
         if g > 0:
-            bg = self.grade_green(f)
+            bg = self.grade_green(base)
             if g < 1.0:
-                cv2.addWeighted(f, 1.0 - g, bg, g, 0.0, dst=bg)
+                cv2.addWeighted(base, 1.0 - g, bg, g, 0.0, dst=bg)
         else:
-            bg = f.copy()
+            bg = base.copy()
 
         buf = self.trail.buf
         if buf is not None:
@@ -156,7 +214,8 @@ class SandevistanEffect:
 
 
 def render_debug(frame_bgr: np.ndarray, effect: SandevistanEffect) -> np.ndarray:
-    """Overlay the person mask (magenta) and background flow tracks (green)."""
+    """Overlay the person mask (magenta), where the live frame fills the slowed
+    world (cyan) and background flow tracks (green)."""
     out = frame_bgr.copy()
     if effect.mask is not None:
         tint = np.zeros_like(out)
@@ -164,6 +223,10 @@ def render_debug(frame_bgr: np.ndarray, effect: SandevistanEffect) -> np.ndarray
         tint[..., 2] = 255
         m = (effect.mask * 0.45)[..., None]
         out = (out * (1 - m) + tint * m).astype(np.uint8)
+    ghost = effect.world.ghost
+    if ghost is not None and ghost.shape == out.shape[:2]:
+        m = (ghost * 0.4)[..., None]
+        out = (out * (1 - m) + np.array([255, 255, 0], np.float32) * m).astype(np.uint8)
     mo = effect.last_motion
     if mo is not None and mo.tracks is not None:
         a, b = mo.tracks
