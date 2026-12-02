@@ -17,7 +17,15 @@ from .segmentation import Segmenter
 from .video import resize_to_width
 
 WINDOW = "Sandevistan"
-HELP = "SPACE toggle   M motion mode   I in-betweens   P palette   C clear   D debug   H hud   Q quit"
+HELP = "SPACE toggle   T world speed   M motion   I in-betweens   P palette   C clear   D debug   H hud   Q quit"
+TIME_SCALES = (0.25, 0.1, 0.0, 1.0)
+"""World speeds the T key cycles through: 0 freezes the world, 1 is normal speed."""
+
+
+def next_time_scale(current: float) -> float:
+    """The preset after the one closest to ``current``."""
+    i = min(range(len(TIME_SCALES)), key=lambda j: abs(TIME_SCALES[j] - current))
+    return TIME_SCALES[(i + 1) % len(TIME_SCALES)]
 
 
 def _text(img, s, org, scale=0.55, color=(255, 255, 255), thick=1):
@@ -25,14 +33,14 @@ def _text(img, s, org, scale=0.55, color=(255, 255, 255), thick=1):
     cv2.putText(img, s, org, cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
 
 
-def _draw_hud(img: np.ndarray, effect: SandevistanEffect, fps: float) -> None:
-    k = effect.intensity
-    on = effect.toggle.active
-    label = "SANDEVISTAN  ENGAGED" if on else "SANDEVISTAN  standby"
-    _text(img, label, (16, 30), 0.7, (120, 255, 120) if on else (200, 200, 200), 2)
-    x0, y0, bw = 16, 40, 200
-    cv2.rectangle(img, (x0, y0), (x0 + bw, y0 + 8), (40, 40, 40), -1)
-    cv2.rectangle(img, (x0, y0), (x0 + int(bw * k), y0 + 8), (90, 255, 90), -1)
+def hud_text(effect: SandevistanEffect, fps: float) -> tuple[str, str, str]:
+    """(status label, performance line, world-time line) for the HUD."""
+    if effect.overheated:
+        label = "SANDEVISTAN  OVERHEAT"
+    elif effect.toggle.active:
+        label = "SANDEVISTAN  ENGAGED"
+    else:
+        label = "SANDEVISTAN  standby"
     mo = effect.last_motion
     tm = effect.timings
     info = (
@@ -40,7 +48,30 @@ def _draw_hud(img: np.ndarray, effect: SandevistanEffect, fps: float) -> None:
         f" ({mo.inliers if mo else 0} pts)   in-betweens: "
         f"{effect.trail.last_inbetweens if effect.cfg.interpolate else 'off'}   palette: {effect.cfg.palette}"
     )
-    _text(img, info, (16, 70), 0.45)
+    world = f"world {effect.cfg.time_scale:g}x   lag {effect.clock.lag:.1f}s / {effect.clock.max_lag:g}s"
+    return label, info, world
+
+
+def _draw_hud(img: np.ndarray, effect: SandevistanEffect, fps: float) -> None:
+    k = effect.intensity
+    label, info, world = hud_text(effect, fps)
+    if effect.overheated:
+        color = (70, 70, 255)
+    elif effect.toggle.active:
+        color = (120, 255, 120)
+    else:
+        color = (200, 200, 200)
+    _text(img, label, (16, 30), 0.7, color, 2)
+    x0, y0, bw = 16, 40, 200
+    cv2.rectangle(img, (x0, y0), (x0 + bw, y0 + 8), (40, 40, 40), -1)
+    cv2.rectangle(img, (x0, y0), (x0 + int(bw * k), y0 + 8), (90, 255, 90), -1)
+    # Heat: how far the world has fallen behind, yellow to red as it nears overheating.
+    heat = effect.clock.heat
+    y1 = y0 + 13
+    cv2.rectangle(img, (x0, y1), (x0 + bw, y1 + 6), (40, 40, 40), -1)
+    cv2.rectangle(img, (x0, y1), (x0 + int(bw * heat), y1 + 6), (0, int(40 + 200 * (1 - heat)), 255), -1)
+    _text(img, world, (x0 + bw + 12, y1 + 7), 0.45)
+    _text(img, info, (16, 84), 0.45)
     _text(img, HELP, (16, img.shape[0] - 14), 0.42, (220, 220, 220))
 
 
@@ -139,6 +170,8 @@ def run_live(
                 effect.set_motion_mode(MOTION_MODES[(MOTION_MODES.index(cfg.motion_mode) + 1) % len(MOTION_MODES)])
             elif key == ord("p"):
                 cfg.palette = PALETTES[(PALETTES.index(cfg.palette) + 1) % len(PALETTES)]
+            elif key == ord("t"):
+                effect.set_time_scale(next_time_scale(cfg.time_scale))
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
     finally:

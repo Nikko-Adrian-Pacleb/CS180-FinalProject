@@ -6,10 +6,24 @@ import argparse
 import os
 import sys
 
-from .config import MOTION_MODES, EffectConfig
+from .config import MOTION_MODES, TIME_INTERP, EffectConfig
 from .palette import PALETTES
 from .segmentation import MODELS
 from .timeline import Schedule
+
+
+def _fraction(text: str) -> float:
+    value = float(text)
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError(f"{text} is not between 0 and 1")
+    return value
+
+
+def _positive(text: str) -> float:
+    value = float(text)
+    if value <= 0.0:
+        raise argparse.ArgumentTypeError(f"{text} must be greater than 0")
+    return value
 
 
 def _effect_args(p: argparse.ArgumentParser) -> None:
@@ -32,12 +46,21 @@ def _effect_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--no-interpolate", action="store_true",
                    help="don't synthesize in-between afterimages during fast motion")
 
+    t = p.add_argument_group("time dilation")
+    t.add_argument("--time-scale", type=_fraction, default=d.time_scale, metavar="R",
+                   help="world speed while the effect is on: 1 = normal (off), 0 = frozen (default: %(default)s)")
+    t.add_argument("--max-lag", type=_positive, default=d.max_lag, metavar="SEC",
+                   help="how far the world may fall behind before the effect overheats; "
+                        "sets the frame buffer size (default: %(default)s)")
+    t.add_argument("--time-interp", choices=TIME_INTERP, default=d.time_interp,
+                   help="how the slowed world is filled in between real frames (default: %(default)s)")
+
 
 def _config(a: argparse.Namespace) -> EffectConfig:
     return EffectConfig(
         motion_mode=a.motion, trail_half_life=a.trail, stamp_opacity=a.opacity, palette=a.palette,
         hue_speed=a.hue_speed, transition=a.transition, green_strength=a.green, glow_strength=a.glow,
-        interpolate=not a.no_interpolate,
+        interpolate=not a.no_interpolate, time_scale=a.time_scale, max_lag=a.max_lag, time_interp=a.time_interp,
     )
 
 

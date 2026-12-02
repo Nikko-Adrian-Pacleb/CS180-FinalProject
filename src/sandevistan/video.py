@@ -54,6 +54,7 @@ def process_video(
     started = last_print = time.perf_counter()
     prev_t = 0.0
     i = 0
+    was_overheated = False
     try:
         while ok:
             # Frame index gives a deterministic clock; it is what the
@@ -64,6 +65,11 @@ def process_video(
             writer.write(out)
             prev_t = t
             i += 1
+
+            if effect.overheated and not was_overheated:
+                print(f"{'' if quiet else chr(10)}  overheated at t={t:.2f}s: the world fell {cfg.max_lag:g}s behind,"
+                      " so the effect switched off early. Shorten the range or raise --max-lag.", file=sys.stderr)
+            was_overheated = effect.overheated
 
             if preview:
                 cv2.imshow(window, out)
@@ -76,8 +82,8 @@ def process_video(
                 rate = i / (now - started)
                 pct = f" {100 * i / total:5.1f}%" if total else ""
                 state = "ON " if effect.toggle.active else "off"
-                print(f"\r  frame {i}/{total or '?'}{pct}  t={t:6.2f}s  effect {state}  {rate:5.1f} fps",
-                      end="", file=sys.stderr, flush=True)
+                print(f"\r  frame {i}/{total or '?'}{pct}  t={t:6.2f}s  effect {state}  lag {effect.clock.lag:3.1f}s"
+                      f"  {rate:5.1f} fps", end="", file=sys.stderr, flush=True)
 
             ok, frame = cap.read()
             if ok:

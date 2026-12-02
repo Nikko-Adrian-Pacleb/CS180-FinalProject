@@ -54,3 +54,14 @@ def test_video_schedule_switches_effect(tmp_path):
         assert greenness(out[i], masks[i]) > greenness(inp[i], masks[i]) + 40
     for i in (45, 55):  # after the range and fade-out: back to normal
         assert np.abs(out[i].astype(float) - inp[i].astype(float)).mean() < 4
+
+
+def test_video_warns_when_a_range_overheats(tmp_path, capsys):
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    masks = _make_clip(src)
+    seg = OracleSegmenter()
+    seg.queue = list(masks)
+    cfg = EffectConfig(transition=0.1, time_scale=0.0, max_lag=0.5)  # frozen world: overheats after ~0.55 s
+    process_video(src, dst, Schedule.from_ranges("0.2-end"), cfg, seg, quiet=True)
+    err = capsys.readouterr().err
+    assert "overheat" in err.lower() and "--max-lag" in err
