@@ -309,3 +309,21 @@ def test_cli_parses_targets():
         build_parser().parse_args(["video", "x.mp4", "--always", "--target", "400,300"])
     with pytest.raises(SystemExit):
         build_parser().parse_args(["video", "x.mp4", "--always", "--pick", "--target", "0.4,0.6"])
+
+
+def test_bystander_is_painted_over_afterimages_left_while_merged():
+    """A walks right through B (who stands still): while merged their blob,
+    B included, leaves afterimages. Once apart, B must show the green
+    background, not those afterimages."""
+    sc = Scene()
+    eff, seg = _effect()
+    ox, oy = sc.offset
+    scenes = [(i, None, render_people(sc, sc.cam(), [(ox + 150 + 15 * i, oy + 200), (ox + 330, oy + 205)]))
+              for i in range(26)]
+    a0 = scenes[0][2][2][0]
+    out = _run(eff, seg, scenes, select_at=0, point=_centroid(a0))
+    frame, union, (a, b) = scenes[-1][2]
+    core_b = _core(b)
+    assert eff.trail.buf[..., 3][core_b].mean() > 0.3  # afterimages really are under B
+    graded = cv2.convertScaleAbs(eff.grade_green(frame.astype(np.float32) / 255.0), alpha=255.0)
+    assert np.abs(out[core_b].astype(int) - graded[core_b].astype(int)).max() <= 2

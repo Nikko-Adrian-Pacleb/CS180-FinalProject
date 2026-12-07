@@ -28,6 +28,9 @@ class SandevistanEffect:
         """Raw mask of all people this frame (the selected ones plus everybody else)."""
         self.toggle = SmoothToggle(cfg.transition, start_active)
         self.refiner = MaskRefiner(cfg.mask_dilate)
+        self._rest_refiner = MaskRefiner(cfg.mask_dilate)
+        self.others: np.ndarray | None = None
+        """People who aren't chosen (background, but painted over the trail)."""
         self.motion = CameraMotionEstimator(cfg.motion_mode, cfg.feature_width, cfg.flow_width)
         self.trail = AfterimageTrail(cfg)
         self.phase = 0.0
@@ -66,6 +69,7 @@ class SandevistanEffect:
     def _reset_for_size(self, size: tuple[int, int]) -> None:
         self._size = size
         self.refiner.reset()
+        self._rest_refiner.reset()
         self.motion.reset()
         self.tracker.forget_regions()
         self.trail.reset()
@@ -98,8 +102,15 @@ class SandevistanEffect:
             if share is not None:
                 raw = raw * share
         t2 = time.perf_counter()
-        mask = self.refiner(raw, frame_bgr, None if motion.is_identity else motion.warp)
+        warp = None if motion.is_identity else motion.warp
+        mask = self.refiner(raw, frame_bgr, warp)
         self.mask = mask
+        self.others = None
+        if raw is not self.everyone:
+            everyone = self._rest_refiner(self.everyone, frame_bgr, warp)
+            self.others = np.clip(everyone - mask, 0.0, 1.0)
+        else:
+            self._rest_refiner.reset()
         t3 = time.perf_counter()
 
         if engaged:
@@ -113,7 +124,7 @@ class SandevistanEffect:
             self.trail.reset()
         t4 = time.perf_counter()
 
-        out = self.composite(frame_bgr, mask, k)
+        out = self.composite(frame_bgr, mask, k, self.others)
         t5 = time.perf_counter()
         tm.update(segment=t1 - t0, motion=t2 - t1, mask=t3 - t2, trail=t4 - t3, composite=t5 - t4, total=t5 - t0)
         return out
@@ -130,7 +141,8 @@ class SandevistanEffect:
         r = 0.32 * l * l + 0.008
         return cv2.merge([b, g, r])
 
-    def composite(self, frame_bgr: np.ndarray, mask: np.ndarray, k: float) -> np.ndarray:
+    def composite(self, frame_bgr: np.ndarray, mask: np.ndarray, k: float,
+                  others: np.ndarray | None = None) -> np.ndarray:
         if k <= 1e-4:
             return frame_bgr
         cfg = self.cfg
@@ -146,11 +158,19 @@ class SandevistanEffect:
 
         buf = self.trail.buf
         if buf is not None:
+            # People who aren't chosen are background, but they stand in front
+            # of the trail: an afterimage laid down while they were merged
+            # with the chosen person mustn't cover them.
+            graded = bg.copy() if others is not None else None
             color = buf[..., :3]
             bg *= 1.0 - buf[..., 3:] * k
             bg += color * k
             if cfg.glow_strength > 0:
                 self._add_glow(bg, color, mask, k)
+            if graded is not None:
+                graded -= bg
+                graded *= others[..., None]
+                bg += graded
 
         # The person is always their real self: out = bg + (f - bg) * mask.
         f -= bg
