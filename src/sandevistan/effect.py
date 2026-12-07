@@ -135,14 +135,14 @@ class SandevistanEffect:
 
     # -------------------------------------------------------------- rendering
     def grade_green(self, f: np.ndarray) -> np.ndarray:
-        """Monochrome neon-green grade of a float BGR image in [0, 1]."""
+        """Monochrome green grade of a float BGR image in [0, 1]."""
         luma = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
         l = np.clip((luma - 0.03) * 1.25, 0.0, 1.0)
         l = l * (1.2 - 0.2 * l)  # lift mids a touch
-        l *= self._vignette
-        b = 0.10 * l + 0.012
-        g = 0.95 * l + 0.035
-        r = 0.32 * l * l + 0.008
+        l *= self._vignette * self.cfg.bg_brightness
+        b = 0.16 * l + 0.012
+        g = 0.90 * l + 0.03
+        r = 0.36 * l * l + 0.01
         return cv2.merge([b, g, r])
 
     def composite(self, frame_bgr: np.ndarray, mask: np.ndarray, k: float,

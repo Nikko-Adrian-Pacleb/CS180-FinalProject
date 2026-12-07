@@ -215,7 +215,7 @@ class AfterimageTrail:
         """Tinted color and opacity of one afterimage (not premultiplied)."""
         cfg = self.cfg
         color = palette_color(cfg.palette, phase)
-        shade = 0.22 + 0.95 * luma  # keep the person's shading/detail inside the tint
+        shade = (0.22 + 0.95 * luma) * cfg.echo_brightness  # keep the person's shading/detail inside the tint
         tinted = shade[..., None] * color
         if cfg.tint_strength < 1.0:
             tinted = luma[..., None] + (tinted - luma[..., None]) * cfg.tint_strength

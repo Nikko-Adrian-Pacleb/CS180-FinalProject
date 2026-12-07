@@ -34,7 +34,12 @@ def _effect_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--transition", type=float, default=d.transition, metavar="SEC",
                    help="fade in/out time when toggling (default: %(default)s)")
     g.add_argument("--green", type=float, default=d.green_strength, help="background green strength 0-1")
-    g.add_argument("--glow", type=float, default=d.glow_strength, help="trail glow strength (0 disables)")
+    g.add_argument("--glow", type=float, default=d.glow_strength,
+                   help="trail glow strength, 0 disables (default: %(default)s)")
+    g.add_argument("--bg-brightness", type=float, default=d.bg_brightness,
+                   help="brightness of the green background, 1 = full neon (default: %(default)s)")
+    g.add_argument("--echo-brightness", type=float, default=d.echo_brightness,
+                   help="brightness of the afterimages, 1 = full neon (default: %(default)s)")
     g.add_argument("--no-interpolate", action="store_true",
                    help="don't synthesize in-between afterimages during fast motion")
 
@@ -44,6 +49,7 @@ def _config(a: argparse.Namespace) -> EffectConfig:
         motion_mode=a.motion, trail_half_life=a.trail, stamp_opacity=a.opacity, palette=a.palette,
         hue_speed=a.hue_speed, transition=a.transition, green_strength=a.green, glow_strength=a.glow,
         interpolate=not a.no_interpolate, echo_every=a.echo_every, echo_count=a.echoes,
+        bg_brightness=a.bg_brightness, echo_brightness=a.echo_brightness,
     )
 
 

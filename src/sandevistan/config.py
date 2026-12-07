@@ -14,11 +14,13 @@ class EffectConfig:
     """Seconds for the afterimage trail's opacity to halve. Larger = longer trail."""
     stamp_opacity: float = 0.75
     """Opacity of each afterimage as it is laid down."""
-    rim_strength: float = 0.55
+    rim_strength: float = 0.35
     """Brightness of the colored outline around each afterimage."""
     tint_strength: float = 0.9
     """0 = grayscale afterimages, 1 = fully tinted by the palette."""
-    glow_strength: float = 0.55
+    echo_brightness: float = 0.75
+    """Brightness of the afterimages' colors (1 = full neon)."""
+    glow_strength: float = 0.3
     """Bloom added around the trail."""
 
     # Color
@@ -29,6 +31,8 @@ class EffectConfig:
     # Background
     green_strength: float = 1.0
     """How fully the background is graded green while the effect is active."""
+    bg_brightness: float = 0.7
+    """Brightness of the green background (1 = full neon)."""
 
     # Toggle
     transition: float = 0.45

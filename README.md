@@ -76,7 +76,8 @@ Live and video modes take the same flags:
 | `--hue-speed` | 0.9 | Palette cycles per second |
 | `--transition SEC` | 0.45 | Fade time when the effect turns on or off |
 | `--motion` | homography | How the trail follows camera motion (see below) |
-| `--green` / `--glow` | 1.0 / 0.55 | Strength of the background grade and of the trail bloom |
+| `--green` / `--glow` | 1.0 / 0.3 | Strength of the background grade and of the trail bloom |
+| `--bg-brightness` / `--echo-brightness` | 0.7 / 0.75 | Brightness of the green background and of the afterimages. 1 is full neon. |
 | `--no-interpolate` | | Turns off in-between afterimages |
 
 ## How it works
