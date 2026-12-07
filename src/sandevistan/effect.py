@@ -9,6 +9,7 @@ import numpy as np
 
 from .config import EffectConfig
 from .motion import CameraMotionEstimator, MotionEstimate
+from .people import PersonTracker
 from .segmentation import MaskRefiner, Segmenter
 from .timeline import SmoothToggle
 from .trail import AfterimageTrail
@@ -22,6 +23,9 @@ class SandevistanEffect:
     def __init__(self, cfg: EffectConfig, segmenter: Segmenter, start_active: bool = False):
         self.cfg = cfg
         self.segmenter = segmenter
+        self.tracker = PersonTracker()
+        self.everyone: np.ndarray | None = None
+        """Raw mask of all people this frame (the selected ones plus everybody else)."""
         self.toggle = SmoothToggle(cfg.transition, start_active)
         self.refiner = MaskRefiner(cfg.mask_dilate)
         self.motion = CameraMotionEstimator(cfg.motion_mode, cfg.feature_width, cfg.flow_width)
@@ -51,10 +55,19 @@ class SandevistanEffect:
     def clear_trail(self) -> None:
         self.trail.reset()
 
+    def select_people(self, points: list[tuple[float, float]], add: bool = False) -> None:
+        """Apply the effect only to the people at these pixel coords (from the
+        next frame on); everybody else is treated as background."""
+        self.tracker.select(points, add)
+
+    def select_everyone(self) -> None:
+        self.tracker.clear()
+
     def _reset_for_size(self, size: tuple[int, int]) -> None:
         self._size = size
         self.refiner.reset()
         self.motion.reset()
+        self.tracker.forget_regions()
         self.trail.reset()
         w, h = size
         ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -73,10 +86,17 @@ class SandevistanEffect:
         k = self.toggle.update(dt)
         engaged = not self.toggle.idle
 
-        raw = self.segmenter(frame_bgr, int(round(timestamp_s * 1000)))
+        ts_ms = int(round(timestamp_s * 1000))
+        raw = self.everyone = self.segmenter(frame_bgr, ts_ms)
         t1 = time.perf_counter()
+        # Camera motion ignores *all* people, selected or not: anyone moving
+        # would bias the background estimate.
         motion = self.motion.estimate(frame_bgr, raw, want_person_flow=engaged and cfg.interpolate)
         self.last_motion = motion
+        if self.tracker.active or self.tracker.pending:
+            share = self.tracker.update(frame_bgr, raw)
+            if share is not None:
+                raw = raw * share
         t2 = time.perf_counter()
         mask = self.refiner(raw, frame_bgr, None if motion.is_identity else motion.warp)
         self.mask = mask
@@ -156,8 +176,16 @@ class SandevistanEffect:
 
 
 def render_debug(frame_bgr: np.ndarray, effect: SandevistanEffect) -> np.ndarray:
-    """Overlay the person mask (magenta) and background flow tracks (green)."""
+    """Overlay the person mask (magenta), people not selected (cyan) and
+    background flow tracks (green)."""
     out = frame_bgr.copy()
+    if effect.tracker.active and effect.everyone is not None and effect.mask is not None:
+        rest = np.clip(effect.everyone - effect.mask, 0.0, 1.0)
+        tint = np.zeros_like(out)
+        tint[..., 0] = 255
+        tint[..., 1] = 220
+        m = (rest * 0.45)[..., None]
+        out = (out * (1 - m) + tint * m).astype(np.uint8)
     if effect.mask is not None:
         tint = np.zeros_like(out)
         tint[..., 0] = 255

@@ -17,7 +17,8 @@ from .segmentation import Segmenter
 from .video import resize_to_width
 
 WINDOW = "Sandevistan"
-HELP = "SPACE toggle   M motion mode   I in-betweens   P palette   C clear   D debug   H hud   Q quit"
+HELP = ("SPACE toggle   M motion   I in-betweens   P palette   C clear   D debug   H hud   Q quit"
+        "   |   click: choose person (shift+click: add)   right-click: everyone")
 
 
 def _text(img, s, org, scale=0.55, color=(255, 255, 255), thick=1):
@@ -41,6 +42,12 @@ def _draw_hud(img: np.ndarray, effect: SandevistanEffect, fps: float) -> None:
         f"{effect.trail.last_inbetweens if effect.cfg.interpolate else 'off'}   palette: {effect.cfg.palette}"
     )
     _text(img, info, (16, 70), 0.45)
+    tr = effect.tracker
+    if tr.active:
+        who = "effect on: chosen person" + ("" if tr.visible else " (out of view)")
+    else:
+        who = "effect on: everyone" + ("   (looking for the clicked person...)" if tr.pending else "")
+    _text(img, who, (16, 92), 0.45, (120, 255, 120) if tr.active else (220, 220, 220))
     _text(img, HELP, (16, img.shape[0] - 14), 0.42, (220, 220, 220))
 
 
@@ -73,6 +80,14 @@ def run_live(
     cap = open_camera(camera, width, height)
     effect = SandevistanEffect(cfg, segmenter, start_active=start_active)
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+
+    def on_mouse(event, x, y, flags, _):
+        if event == cv2.EVENT_LBUTTONDOWN:
+            effect.select_people([(x, y)], add=bool(flags & cv2.EVENT_FLAG_SHIFTKEY))
+        elif event == cv2.EVENT_RBUTTONDOWN:
+            effect.select_everyone()
+
+    cv2.setMouseCallback(WINDOW, on_mouse)
 
     writer: VideoWriter | None = None
     rec_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0

@@ -48,6 +48,20 @@ uv run sandevistan video clip.mp4 --always --preview
 
 Each switch fades over `--transition` seconds instead of cutting. The output is H.264 and keeps the original audio, encoded with the ffmpeg build that ships with `imageio-ffmpeg`.
 
+### Scenes with several people
+
+By default every person in the frame gets the effect. To give it to one person only, and treat everyone else as part of the background:
+
+```bash
+uv run sandevistan video clip.mp4 --ranges "2-6" --pick
+```
+
+A window opens at the moment the effect first turns on. Each separate person is outlined. Click the person or people who should get the effect, then press Enter. Use `,` and `.` or the slider to change frames. People who are touching show up as a single shape, so choose a frame where they're apart. The terminal then prints flags such as `--target 0.35,0.71 --select-at 2.000`. Pass those instead of `--pick` to repeat the same choice without the window.
+
+In live mode, click a person to choose them, Shift+click to add another person, and right-click to go back to everyone.
+
+The mask itself is never changed. Each separate blob in it either gets the effect or becomes background. The chosen person is followed by carrying the labels from one frame to the next along optical flow. When people overlap they form one blob, and that blob gets the effect as a whole until they separate. After they separate, the piece whose colors best match the chosen person gets them back. These colors are learned while the people are apart. No face or pose detection is involved, so this also works when someone is seen from behind (`src/sandevistan/people.py`).
+
 ## Tuning
 
 Live and video modes take the same flags:

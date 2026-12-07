@@ -8,8 +8,9 @@ import sys
 
 from .config import MOTION_MODES, EffectConfig
 from .palette import PALETTES
+from .people import Selection, parse_point
 from .segmentation import MODELS
-from .timeline import Schedule
+from .timeline import Schedule, parse_timestamp
 
 
 def _effect_args(p: argparse.ArgumentParser) -> None:
@@ -41,6 +42,13 @@ def _config(a: argparse.Namespace) -> EffectConfig:
     )
 
 
+def _point(text: str) -> tuple[float, float]:
+    try:
+        return parse_point(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="sandevistan", description="Sandevistan afterimage effect.")
     sub = p.add_subparsers(dest="command")
@@ -69,6 +77,16 @@ def build_parser() -> argparse.ArgumentParser:
     video.add_argument("--preview", action="store_true", help="show frames while rendering")
     video.add_argument("--no-audio", action="store_true", help="don't copy the input's audio track")
     _effect_args(video)
+    who = video.add_argument_group("who gets the effect (default: everyone)")
+    pick = who.add_mutually_exclusive_group()
+    pick.add_argument("--pick", action="store_true",
+                      help="open a window to click the person/people who get the effect; everyone else"
+                           " is treated as background")
+    pick.add_argument("--target", metavar="X,Y", action="append", type=_point,
+                      help="give the effect to the person at X,Y (fractions of the frame width/height)"
+                           " at --select-at; repeat for several people")
+    who.add_argument("--select-at", metavar="TIME",
+                     help="when --pick opens / --target applies (default: when the effect first turns on)")
     return p
 
 
@@ -92,10 +110,29 @@ def main(argv: list[str] | None = None) -> None:
             schedule = Schedule.from_toggles(args.toggles)
         out = args.output or f"{os.path.splitext(args.input)[0]}_sandevistan.mp4"
         print(f"Effect on: {schedule.describe()}", file=sys.stderr)
+        if args.select_at is not None:
+            select_at = parse_timestamp(args.select_at)
+        else:
+            select_at = schedule.ranges[0][0] if schedule.ranges else 0.0
+        selection = None
+        if args.pick:
+            from .picker import PickerCancelled, pick_people, print_selection
+
+            seg = MediaPipeSegmenter(args.model, args.model_path)
+            try:
+                selection = pick_people(args.input, seg, args.max_width or None, select_at)
+            except PickerCancelled:
+                sys.exit("Cancelled.")
+            finally:
+                seg.close()
+            print_selection(selection)
+        elif args.target:
+            selection = Selection(args.target, select_at)
+
         seg = MediaPipeSegmenter(args.model, args.model_path)
         try:
             process_video(args.input, out, schedule, cfg, seg, max_width=args.max_width or None,
-                          preview=args.preview, keep_audio=not args.no_audio)
+                          preview=args.preview, keep_audio=not args.no_audio, selection=selection)
         finally:
             seg.close()
     else:

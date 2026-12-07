@@ -11,6 +11,7 @@ import cv2
 from .config import EffectConfig
 from .effect import SandevistanEffect
 from .media import VideoWriter
+from .people import Selection
 from .segmentation import Segmenter
 from .timeline import Schedule
 
@@ -32,8 +33,12 @@ def process_video(
     preview: bool = False,
     keep_audio: bool = True,
     quiet: bool = False,
+    selection: Selection | None = None,
 ) -> int:
-    """Render ``input_path`` to ``output_path``. Returns the number of frames written."""
+    """Render ``input_path`` to ``output_path``. Returns the number of frames written.
+
+    With a ``selection`` only the chosen people get
+    the effect, from ``selection.time`` on; everyone else is background."""
     cap = cv2.VideoCapture(str(input_path))
     if not cap.isOpened():
         raise FileNotFoundError(f"could not open video {input_path}")
@@ -49,6 +54,12 @@ def process_video(
     h, w = frame.shape[:2]
 
     effect = SandevistanEffect(cfg, segmenter, start_active=schedule.active_at(0.0))
+    if selection is not None:
+        first_on = next((a for a, _ in schedule.ranges), None)
+        if not quiet and first_on is not None and first_on < selection.time - 0.5 / fps:
+            print(f"Note: the effect starts at {first_on:.2f}s but people are selected at {selection.time:.2f}s;"
+                  " until then it applies to everyone.", file=sys.stderr)
+    to_select = selection
     writer = VideoWriter(output_path, w, h, fps, audio_from=input_path if keep_audio else None)
     window = "Sandevistan (video)"
     started = last_print = time.perf_counter()
@@ -60,6 +71,9 @@ def process_video(
             # timestamps in the schedule are measured against.
             t = i / fps
             effect.set_active(schedule.active_at(t))
+            if to_select is not None and t >= to_select.time - 0.5 / fps:
+                effect.select_people(to_select.pixels(w, h))
+                to_select = None
             out = effect.process(frame, t, t - prev_t)
             writer.write(out)
             prev_t = t
@@ -76,6 +90,8 @@ def process_video(
                 rate = i / (now - started)
                 pct = f" {100 * i / total:5.1f}%" if total else ""
                 state = "ON " if effect.toggle.active else "off"
+                if effect.tracker.active:
+                    state += "  chosen: " + ("in view" if effect.tracker.visible else "out of view")
                 print(f"\r  frame {i}/{total or '?'}{pct}  t={t:6.2f}s  effect {state}  {rate:5.1f} fps",
                       end="", file=sys.stderr, flush=True)
 
@@ -87,6 +103,10 @@ def process_video(
         writer.close()
         if preview:
             cv2.destroyWindow(window)
+    failed = effect.tracker.failed_points
+    if failed and not quiet:
+        pts = ", ".join(f"({x / w:.3f}, {y / h:.3f})" for x, y in failed)
+        print(f"\nWarning: no person found at {pts}; those were ignored.", file=sys.stderr)
     if not quiet:
         print(f"\r  wrote {i} frames to {output_path} in {time.perf_counter() - started:.1f}s" + " " * 20,
               file=sys.stderr)

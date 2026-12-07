@@ -76,3 +76,46 @@ class OracleSegmenter:
         if self.queue:
             return self.queue.pop(0)
         return self.next_mask if self.next_mask is not None else np.zeros(frame.shape[:2], np.float32)
+
+
+def person_mask(shape, xy, radius=(22, 60)) -> np.ndarray:
+    m = np.zeros(shape, np.float32)
+    x, y = int(xy[0]), int(xy[1])
+    rx, ry = radius
+    cv2.ellipse(m, (x, y), (rx, ry), 0, 0, 360, 1.0, -1, cv2.LINE_AA)
+    cv2.circle(m, (x, y - ry - 14), 16, 1.0, -1, cv2.LINE_AA)
+    return m
+
+
+PERSON_COLORS = [((60, 90, 200), (230, 220, 210)), ((30, 120, 240), (20, 40, 90)), ((200, 60, 160), (240, 240, 90))]
+
+
+def render_people(sc: Scene, cam: np.ndarray, people: list[tuple[float, float]], radius=(22, 60), ids=None,
+                  hair=None):
+    """Render several people (later ones in front; ``ids`` pick their clothes;
+    ``hair`` gives everyone's head that same color).
+    Returns (frame, union mask, per-person visible masks) in image coords."""
+    ids = list(range(len(people))) if ids is None else ids
+    world = sc.world.copy()
+    visible = []
+    covered = np.zeros(world.shape[:2], np.float32)
+    for k, xy in reversed(list(enumerate(people))):  # front-most first
+        m = person_mask(world.shape[:2], xy, radius)
+        vis = m * (1 - covered)
+        covered = np.maximum(covered, m)
+        visible.append((k, vis))
+    visible.sort()
+    stripes = (np.arange(world.shape[0]) // 6 % 2 == 0)
+    for k, vis in visible:
+        body = np.zeros_like(world)
+        c0, c1 = PERSON_COLORS[ids[k] % len(PERSON_COLORS)]
+        body[:] = c0
+        body[stripes] = c1
+        if hair is not None:
+            x, y = int(people[k][0]), int(people[k][1])
+            cv2.circle(body, (x, y - radius[1] - 14), 17, hair, -1)
+        world = (world * (1 - vis[..., None]) + body * vis[..., None]).astype(np.uint8)
+    size = (sc.w, sc.h)
+    frame = cv2.warpPerspective(world, cam, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    warp = lambda m: np.clip(cv2.warpPerspective(m, cam, size, flags=cv2.INTER_LINEAR), 0, 1)  # noqa: E731
+    return frame, warp(covered), [warp(v) for _, v in visible]
