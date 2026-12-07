@@ -51,6 +51,12 @@ class EffectConfig:
     inbetween_spacing: float = 7.0
     """Target pixel distance between consecutive afterimages."""
     max_inbetweens: int = 6
+    echo_every: float = 0.0
+    """Seconds between afterimages. 0 = a continuous, fading ribbon (a copy every
+    frame, plus in-betweens). >0 = anime style: separate copies that don't
+    fade, of which only the newest ``echo_count`` are kept."""
+    echo_count: int = 8
+    """How many afterimages to keep when they are spaced out (``echo_every``)."""
 
     # Mask
     mask_dilate: int = 2

@@ -176,3 +176,51 @@ def test_live_overlays_render():
     view = render_debug(out, eff)
     _draw_hud(view, eff, 30.0)
     assert view.shape == out.shape and not np.array_equal(view, out)
+
+
+def test_echo_every_leaves_separate_evenly_spaced_copies():
+    sc = Scene()
+    cfg = EffectConfig(transition=0.0, trail_half_life=10.0, glow_strength=0.0, echo_every=4 * DT)
+    eff, seg = _engaged_effect(cfg)
+    ox, oy = sc.offset
+    xs = [ox + 100 + 20 * i for i in range(17)]  # 20 px/frame -> a copy every 80 px (person is 44 px wide)
+    _run(eff, seg, [sc.render(sc.cam(), (x, oy + 190)) for x in xs])
+    row = eff.trail.buf[190, :, 3]
+    on = row > 0.3
+    starts = np.flatnonzero(on[1:] & ~on[:-1]) + 1
+    assert len(starts) == 5  # frames 0, 4, 8, 12, 16
+    assert np.allclose(np.diff(starts), 80, atol=2)
+
+
+def test_echoes_dont_fade_and_only_the_newest_are_kept():
+    sc = Scene()
+    cfg = EffectConfig(transition=0.0, trail_half_life=0.05, glow_strength=0.0, echo_every=4 * DT, echo_count=3)
+    eff, seg = _engaged_effect(cfg)
+    ox, oy = sc.offset
+    xs = [ox + 100 + 20 * i for i in range(17)]  # copies at frames 0, 4, 8, 12, 16 -> keep 8, 12, 16
+    _run(eff, seg, [sc.render(sc.cam(), (x, oy + 190)) for x in xs])
+    assert len(eff.trail.echoes) == 3
+    row = eff.trail.buf[190, :, 3]
+    on = row > 0.3
+    starts = np.flatnonzero(on[1:] & ~on[:-1]) + 1
+    assert len(starts) == 3 and abs(starts[0] - (100 + 20 * 8 - 22)) <= 3  # oldest kept is frame 8's
+    # Not fading: a tiny half-life is ignored, every copy is at full opacity.
+    peaks = [row[s + 5:s + 30].max() for s in starts]
+    assert min(peaks) > 0.7 and max(peaks) - min(peaks) < 0.02
+
+
+def test_echoes_stay_anchored_to_scene_while_camera_moves():
+    sc = Scene()
+    cfg = EffectConfig(transition=0.0, glow_strength=0.0, echo_every=DT, echo_count=4)
+    eff, seg = _engaged_effect(cfg)
+    ox, oy = sc.offset
+    frames = [sc.render(sc.cam(), (ox + 150 + 30 * i, oy + 190)) for i in range(4)]
+    _run(eff, seg, frames)
+    before = eff.trail.buf[..., 3].copy()
+    moves = [dict(tx=6 * j, ty=-3 * j, rot_deg=0.3 * j) for j in range(1, 8)]
+    _run(eff, seg, [sc.render(sc.cam(**kw), None) for kw in moves], t0=4 * DT)
+    H_true = sc.cam(**moves[-1]) @ np.linalg.inv(sc.cam())
+    expected = cv2.warpPerspective(before, H_true, (sc.w, sc.h))
+    actual = eff.trail.buf[..., 3]
+    iou = np.minimum(actual, expected).sum() / np.maximum(actual, expected).sum()
+    assert iou > 0.85 and len(eff.trail.echoes) == 4
