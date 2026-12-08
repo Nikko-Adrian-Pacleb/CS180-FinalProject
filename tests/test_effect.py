@@ -224,3 +224,36 @@ def test_echoes_stay_anchored_to_scene_while_camera_moves():
     actual = eff.trail.buf[..., 3]
     iou = np.minimum(actual, expected).sum() / np.maximum(actual, expected).sum()
     assert iou > 0.85 and len(eff.trail.echoes) == 4
+
+
+def test_trail_right_moves_echoes_of_a_still_person_at_constant_speed():
+    sc = Scene()
+    cfg = EffectConfig(transition=0.0, glow_strength=0.0, echo_every=5 * DT, echo_count=10, trail_right=0.25)
+    eff, seg = _engaged_effect(cfg)
+    ox, oy = sc.offset
+    _run(eff, seg, [sc.render(sc.cam(), (ox + 150, oy + 190))] * 21)  # standing still for 20 frames
+    # Echoes from frames 0, 5, 10, 15, 20 have moved right by 0.25 * 640 px/s for 20, 15, 10, 5, 0 frames.
+    xs = sorted(e.H[0, 2] for e in eff.trail.echoes)
+    step = 0.25 * sc.w * 5 * DT
+    assert len(xs) == 5 and np.allclose(np.diff(xs), step, atol=0.01)
+
+
+def test_trail_right_moves_the_ribbon_without_blurring_it():
+    sc = Scene()
+    cfg = EffectConfig(transition=0.0, glow_strength=0.0, trail_half_life=10.0, trail_right=0.3)
+    eff, seg = _engaged_effect(cfg)
+    ox, oy = sc.offset
+    f, m = sc.render(sc.cam(), (ox + 150, oy + 190))
+    _run(eff, seg, [(f, m)] * 16)
+    row = eff.trail.buf[190, :, 3]
+    covered = np.flatnonzero(row > 0.3)
+    drift = 0.3 * sc.w * 15 * DT  # the oldest copy has moved 96 px right
+    assert covered.max() > 150 + 22 + drift - 4
+    assert covered.min() < 150  # the newest copy is still where the person stands
+    assert eff.trail.buf[..., 3].max() > 0.7  # whole-pixel shifts: no smearing
+
+
+def test_cli_trail_right():
+    from sandevistan.cli import _config, build_parser
+
+    assert _config(build_parser().parse_args(["video", "x.mp4", "--always", "--trail-right", "0.4"])).trail_right == 0.4

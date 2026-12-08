@@ -104,11 +104,41 @@ class AfterimageTrail:
         self._prev_phase = 0.0
         self.last_inbetweens = 0
         self._since_stamp: float | None = None
+        self._drift_carry = 0.0
+        """Fraction of a pixel of drift not applied yet (continuous ribbon)."""
         """Seconds since the last afterimage, when they are spaced out (``echo_every``)."""
         self.echoes: list[_Echo] = []
         """Spaced-out mode: the kept afterimages, oldest first."""
 
     # ------------------------------------------------------------------ motion
+    def drift(self, dx: float) -> None:
+        """Slide the whole trail ``dx`` pixels to the right (left if negative),
+        as if the world were moving past a camera that travels with the person."""
+        if dx == 0.0:
+            return
+        if self.cfg.echo_every > 0:
+            T = np.array([[1.0, 0.0, dx], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+            for e in self.echoes:  # exact: just part of each echo's placement
+                e.H = T @ e.H
+            return
+        # Whole-pixel shifts with the remainder carried over, so repeated
+        # sub-pixel resampling doesn't slowly blur the trail.
+        self._drift_carry += dx
+        n = int(self._drift_carry)
+        if n == 0:
+            return
+        self._drift_carry -= n
+        for name in ("buf", "_prev"):
+            a = getattr(self, name)
+            if a is None:
+                continue
+            out = np.zeros_like(a)
+            if n > 0:
+                out[:, n:] = a[:, :-n] if n < a.shape[1] else 0
+            else:
+                out[:, :n] = a[:, -n:] if -n < a.shape[1] else 0
+            setattr(self, name, out)
+
     def advance(self, motion: MotionEstimate) -> None:
         """Carry the trail into the current frame's coordinates."""
         if motion.is_identity:

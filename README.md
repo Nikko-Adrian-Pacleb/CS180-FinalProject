@@ -71,6 +71,7 @@ Live and video modes take the same flags:
 | `--trail SEC` | 0.30 | Trail half-life. Higher values give a longer trail. |
 | `--echo-every SEC` | 0 | Time between afterimages. 0 gives a continuous ribbon that fades. A value above 0 gives the anime look: separate copies that don't fade, spaced farther apart when the person moves faster. |
 | `--echoes N` | 8 | Number of afterimages kept with `--echo-every`. When a new copy appears, the oldest one disappears. |
+| `--trail-right SPEED` | 0 | Afterimages drift right at SPEED frame widths per second, or left if negative. This gives the look of a camera travelling along with the person, such as someone standing on a moving vehicle, while the afterimages stay with the ground rushing past. |
 | `--opacity` | 0.75 | Opacity of each afterimage |
 | `--palette` | edgerunners | `edgerunners`, `rainbow` or `cyber` |
 | `--hue-speed` | 0.9 | Palette cycles per second |

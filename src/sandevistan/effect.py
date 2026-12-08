@@ -119,6 +119,8 @@ class SandevistanEffect:
 
         if engaged:
             self.trail.advance(motion)
+            if cfg.trail_right:
+                self.trail.drift(cfg.trail_right * w * dt)
             self.phase += dt * cfg.hue_speed
             self.trail.add(
                 frame_bgr, mask, self.phase, strength=k, dt=dt,

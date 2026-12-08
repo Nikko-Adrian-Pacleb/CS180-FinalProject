@@ -28,6 +28,9 @@ def _effect_args(p: argparse.ArgumentParser) -> None:
                         " copies that don't fade, keeping the newest --echoes")
     g.add_argument("--echoes", type=int, default=d.echo_count, metavar="N",
                    help="how many afterimages to keep with --echo-every (default: %(default)s)")
+    g.add_argument("--trail-right", type=float, default=d.trail_right, metavar="SPEED",
+                   help="afterimages drift right at SPEED frame widths per second (negative = left), as if the"
+                        " camera were travelling with the person (default: off)")
     g.add_argument("--opacity", type=float, default=d.stamp_opacity, help="afterimage opacity 0-1 (default: %(default)s)")
     g.add_argument("--palette", choices=PALETTES, default=d.palette)
     g.add_argument("--hue-speed", type=float, default=d.hue_speed, help="palette cycles per second (default: %(default)s)")
@@ -48,7 +51,7 @@ def _config(a: argparse.Namespace) -> EffectConfig:
     return EffectConfig(
         motion_mode=a.motion, trail_half_life=a.trail, stamp_opacity=a.opacity, palette=a.palette,
         hue_speed=a.hue_speed, transition=a.transition, green_strength=a.green, glow_strength=a.glow,
-        interpolate=not a.no_interpolate, echo_every=a.echo_every, echo_count=a.echoes,
+        interpolate=not a.no_interpolate, echo_every=a.echo_every, echo_count=a.echoes, trail_right=a.trail_right,
         bg_brightness=a.bg_brightness, echo_brightness=a.echo_brightness,
     )
 

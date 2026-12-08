@@ -60,6 +60,10 @@ class EffectConfig:
     frame, plus in-betweens). >0 = anime style: separate copies that don't
     fade, of which only the newest ``echo_count`` are kept."""
     echo_count: int = 8
+    trail_right: float = 0.0
+    """Afterimages drift right at this speed, in frame widths per second
+    (negative = left): the look of a camera travelling along with the person,
+    with the afterimages left behind in the world rushing past."""
     """How many afterimages to keep when they are spaced out (``echo_every``)."""
 
     # Mask
