@@ -299,6 +299,27 @@ def test_video_with_selection_greens_the_bystander(tmp_path):
         assert db > 30, (i, db)  # bystander: graded like the background
 
 
+def test_video_with_selection_mid_clip_is_all_background_before_it(tmp_path):
+    from sandevistan.timeline import Schedule
+    from sandevistan.video import process_video
+
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    unions, truth = _two_person_clip(src)
+    cx, cy = _centroid(truth[35][0])  # picked late: at frame 35
+    seg = OracleSegmenter()
+    seg.queue = list(unions)
+    process_video(src, dst, Schedule.from_ranges("0-end"), EffectConfig(transition=0.1), seg, quiet=True,
+                  selection=Selection([(cx / 320, cy / 192)], time=35 / FPS))
+    out_cap, src_cap = cv2.VideoCapture(str(dst)), cv2.VideoCapture(str(src))
+    outs = [out_cap.read()[1] for _ in range(len(unions))]
+    srcs = [src_cap.read()[1] for _ in range(len(unions))]
+    diff = lambda i, m: np.abs(outs[i][_core(m, 2)].astype(float) - srcs[i][_core(m, 2)].astype(float)).mean()  # noqa: E731
+    for i in (10, 20):  # before the pick: both people are background
+        assert diff(i, truth[i][0]) > 30 and diff(i, truth[i][1]) > 30, i
+    a, b = truth[42]  # after: only the chosen one keeps their real look
+    assert diff(42, a) < 8 and diff(42, b) > 30
+
+
 def test_video_with_nobody_chosen_greens_everyone(tmp_path):
     from sandevistan.timeline import Schedule
     from sandevistan.video import process_video

@@ -56,7 +56,7 @@ By default every person in the frame gets the effect. To give it to one person o
 uv run sandevistan video clip.mp4 --ranges "2-6" --pick
 ```
 
-A window opens at the moment the effect first turns on. Each separate person is outlined. Click the person or people who should get the effect, then press Enter. If you press Enter with nobody chosen, nobody gets the effect: every person is treated as background (`--nobody` does the same without the window). Use `,` and `.` or the slider to change frames. People who are touching show up as a single shape, so choose a frame where they're apart. The terminal then prints flags such as `--target 0.35,0.71 --select-at 2.000`. Pass those instead of `--pick` to repeat the same choice without the window.
+A window opens at the moment the effect first turns on. Each separate person is outlined. Click the person or people who should get the effect, then press Enter. Before the frame you pick on, everyone is background. If you press Enter with nobody chosen, nobody gets the effect: every person is treated as background (`--nobody` does the same without the window). Use `,` and `.` or the slider to change frames. People who are touching show up as a single shape, so choose a frame where they're apart. The terminal then prints flags such as `--target 0.35,0.71 --select-at 2.000`. Pass those instead of `--pick` to repeat the same choice without the window.
 
 In live mode, click a person to choose them, Shift+click to add another person, and right-click to go back to everyone.
 

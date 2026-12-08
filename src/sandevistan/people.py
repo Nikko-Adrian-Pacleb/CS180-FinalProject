@@ -166,7 +166,7 @@ class PersonTracker:
         self.pending = list(points)
         self._pending_age = 0
         self._replace = not add
-        self._nobody = False
+        # If nobody had the effect, nobody keeps it until a point lands on someone.
 
     def select_nobody(self) -> None:
         """Nobody gets the effect: every person is background."""
@@ -190,7 +190,7 @@ class PersonTracker:
     def update(self, frame_bgr: np.ndarray, everyone: np.ndarray) -> np.ndarray | None:
         """Advance one frame. ``everyone`` is the segmenter's mask of all people."""
         h, w = frame_bgr.shape[:2]
-        if self._nobody:
+        if self._nobody and not self.pending:
             return np.zeros((h, w), np.float32)
         ws = _work_size(w, h, self.work_width)
         small = cv2.resize(frame_bgr, ws, interpolation=cv2.INTER_AREA)
@@ -205,6 +205,8 @@ class PersonTracker:
             self._learn(labels, blobs, n, idx)
             self.labels = labels
         self._gray = gray
+        if self._nobody:
+            return np.zeros((h, w), np.float32)
         if self.labels is None:
             return None
         chosen = ((self.labels == CHOSEN) | (self.labels == BOTH)).astype(np.float32)
@@ -290,6 +292,7 @@ class PersonTracker:
             else:
                 picked.add(k)
         if picked:
+            self._nobody = False
             if self._replace or labels is None:
                 labels = np.where(blobs > 0, OTHER, 0).astype(np.uint8)
                 self.looks = [None, None]

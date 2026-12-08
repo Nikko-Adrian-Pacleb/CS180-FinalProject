@@ -37,8 +37,8 @@ def process_video(
 ) -> int:
     """Render ``input_path`` to ``output_path``. Returns the number of frames written.
 
-    With a ``selection`` only the chosen people get
-    the effect, from ``selection.time`` on; everyone else is background."""
+    With a ``selection`` only the chosen people get the effect, from
+    ``selection.time`` on; everyone else, and everyone before then, is background."""
     cap = cv2.VideoCapture(str(input_path))
     if not cap.isOpened():
         raise FileNotFoundError(f"could not open video {input_path}")
@@ -54,15 +54,17 @@ def process_video(
     h, w = frame.shape[:2]
 
     effect = SandevistanEffect(cfg, segmenter, start_active=schedule.active_at(0.0))
-    if selection is not None and selection.points:
-        first_on = next((a for a, _ in schedule.ranges), None)
-        if not quiet and first_on is not None and first_on < selection.time - 0.5 / fps:
-            print(f"Note: the effect starts at {first_on:.2f}s but people are selected at {selection.time:.2f}s;"
-                  " until then it applies to everyone.", file=sys.stderr)
-    to_select = selection
-    if selection is not None and not selection.points:
-        effect.select_nobody()  # nobody chosen: every person is background, from the start
-        to_select = None
+    to_select = None
+    if selection is not None:
+        # Everyone is background until the chosen people are picked up at
+        # selection.time (or for the whole video if nobody was chosen).
+        effect.select_nobody()
+        if selection.points:
+            to_select = selection
+            first_on = next((a for a, _ in schedule.ranges), None)
+            if not quiet and first_on is not None and first_on < selection.time - 0.5 / fps:
+                print(f"Note: the effect starts at {first_on:.2f}s but people are selected at"
+                      f" {selection.time:.2f}s; until then everyone is background.", file=sys.stderr)
     writer = VideoWriter(output_path, w, h, fps, audio_from=input_path if keep_audio else None)
     window = "Sandevistan (video)"
     started = last_print = time.perf_counter()
