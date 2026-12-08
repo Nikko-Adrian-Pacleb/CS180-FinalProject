@@ -92,10 +92,10 @@ class PeoplePicker:
         if i is not None:
             self.selected ^= {i}
 
-    def selection(self) -> Selection | None:
-        """The chosen people, or None for "everyone"."""
+    def selection(self) -> Selection:
+        """The chosen people (no points = nobody gets the effect)."""
         if not self.selected or self.frame is None:
-            return None
+            return Selection([], self.time)
         h, w = self.frame.shape[:2]
         pts = []
         for i in sorted(self.selected):
@@ -126,7 +126,7 @@ class PeoplePicker:
             _text(out, label, (int(x) - 8, int(y)), 0.8, col, 2)
 
         n = len(self.selected)
-        who = "everyone (nobody chosen)" if n == 0 else f"{n} person{'s' if n > 1 else ''} chosen"
+        who = "nobody (all background)" if n == 0 else f"{n} person{'s' if n > 1 else ''} chosen"
         status = (f"frame {self.index + 1}/{self.total}  t={self.time:.2f}s   "
                   f"people found: {len(self.cutouts)}   effect on: {who}")
         _text(out, "Click the person(s) who should get the effect", (16, 30), 0.7, (120, 255, 120), 2)
@@ -141,8 +141,8 @@ class PeoplePicker:
 
 
 def pick_people(video_path: str | Path, segmenter: Segmenter,
-                max_width: int | None = None, start_time: float = 0.0) -> Selection | None:
-    """Show the picker window. Returns the selection (None = everyone), or
+                max_width: int | None = None, start_time: float = 0.0) -> Selection:
+    """Show the picker window. Returns the selection (no points = nobody), or
     raises :class:`PickerCancelled` if the window is closed with ESC."""
     picker = PeoplePicker(video_path, segmenter, max_width, start_time)
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -183,8 +183,9 @@ def pick_people(video_path: str | Path, segmenter: Segmenter,
         cv2.waitKey(1)
 
 
-def print_selection(sel: Selection | None) -> None:
-    if sel is None:
-        print("No one chosen: the effect applies to everyone.", file=sys.stderr)
+def print_selection(sel: Selection) -> None:
+    if not sel.points:
+        print("Nobody chosen: every person is treated as background. To skip the picker next time,"
+              " use:\n  --nobody", file=sys.stderr)
     else:
         print(f"Chosen at {sel.time:.2f}s. To skip the picker next time, use:\n  {sel.as_args()}", file=sys.stderr)

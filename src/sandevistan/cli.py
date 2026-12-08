@@ -85,6 +85,8 @@ def build_parser() -> argparse.ArgumentParser:
     pick.add_argument("--target", metavar="X,Y", action="append", type=_point,
                       help="give the effect to the person at X,Y (fractions of the frame width/height)"
                            " at --select-at; repeat for several people")
+    pick.add_argument("--nobody", action="store_true",
+                      help="give the effect to nobody: every person is treated as background")
     who.add_argument("--select-at", metavar="TIME",
                      help="when --pick opens / --target applies (default: when the effect first turns on)")
     return p
@@ -128,6 +130,8 @@ def main(argv: list[str] | None = None) -> None:
             print_selection(selection)
         elif args.target:
             selection = Selection(args.target, select_at)
+        elif args.nobody:
+            selection = Selection([], select_at)
 
         seg = MediaPipeSegmenter(args.model, args.model_path)
         try:

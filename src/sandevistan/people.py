@@ -143,11 +143,12 @@ class PersonTracker:
     """Typical blob size of the chosen person (work-res pixels)."""
     _pending_age: int = 0
     _replace: bool = True
+    _nobody: bool = False
     _dis: cv2.DISOpticalFlow = field(default_factory=lambda: cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM))
 
     @property
     def active(self) -> bool:
-        return self.labels is not None
+        return self.labels is not None or self._nobody
 
     @property
     def visible(self) -> bool:
@@ -165,6 +166,12 @@ class PersonTracker:
         self.pending = list(points)
         self._pending_age = 0
         self._replace = not add
+        self._nobody = False
+
+    def select_nobody(self) -> None:
+        """Nobody gets the effect: every person is background."""
+        self.clear()
+        self._nobody = True
 
     def clear(self) -> None:
         """Back to everyone."""
@@ -172,6 +179,7 @@ class PersonTracker:
         self.pending = []
         self.looks = [None, None]
         self._area = 0.0
+        self._nobody = False
 
     def forget_regions(self) -> None:
         """Drop the tracked labels (e.g. the frame size changed) but keep a
@@ -182,6 +190,8 @@ class PersonTracker:
     def update(self, frame_bgr: np.ndarray, everyone: np.ndarray) -> np.ndarray | None:
         """Advance one frame. ``everyone`` is the segmenter's mask of all people."""
         h, w = frame_bgr.shape[:2]
+        if self._nobody:
+            return np.zeros((h, w), np.float32)
         ws = _work_size(w, h, self.work_width)
         small = cv2.resize(frame_bgr, ws, interpolation=cv2.INTER_AREA)
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
@@ -314,7 +324,8 @@ class PersonTracker:
 @dataclass
 class Selection:
     """Who gets the effect in a recorded video: the people at ``points``
-    (normalized 0-1 image coords) at time ``time`` seconds."""
+    (normalized 0-1 image coords) at time ``time`` seconds. No points means
+    nobody: every person is treated as background for the whole video."""
 
     points: list[Point]
     time: float = 0.0
@@ -324,6 +335,8 @@ class Selection:
 
     def as_args(self) -> str:
         """The command-line flags that reproduce this selection."""
+        if not self.points:
+            return "--nobody"
         targets = " ".join(f"--target {x:.4f},{y:.4f}" for x, y in self.points)
         return f"{targets} --select-at {self.time:.3f}"
 

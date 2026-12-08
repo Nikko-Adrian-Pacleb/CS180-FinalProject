@@ -63,6 +63,10 @@ class SandevistanEffect:
         next frame on); everybody else is treated as background."""
         self.tracker.select(points, add)
 
+    def select_nobody(self) -> None:
+        """Nobody gets the effect: every person is treated as background."""
+        self.tracker.select_nobody()
+
     def select_everyone(self) -> None:
         self.tracker.clear()
 
@@ -97,7 +101,7 @@ class SandevistanEffect:
         # would bias the background estimate.
         motion = self.motion.estimate(frame_bgr, raw, want_person_flow=engaged and cfg.interpolate)
         self.last_motion = motion
-        if self.tracker.active or self.tracker.pending:
+        if self.tracker.active or self.tracker.pending:  # someone (or nobody) was chosen
             share = self.tracker.update(frame_bgr, raw)
             if share is not None:
                 raw = raw * share

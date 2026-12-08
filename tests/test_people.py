@@ -257,7 +257,7 @@ def test_picker_selects_person_and_reports_reproducible_point(tmp_path):
     p = PeoplePicker(src, _ByTime(unions), start_time=0.5)
     try:
         assert p.index == 15 and len(p.cutouts) == 2
-        assert p.selection() is None  # nobody chosen = everyone
+        assert p.selection().points == []  # nobody chosen = nobody gets the effect
         a, _ = truth[15]
         p.click(*_centroid(a))
         sel = p.selection()
@@ -266,7 +266,7 @@ def test_picker_selects_person_and_reports_reproducible_point(tmp_path):
         assert a[int(y), int(x)] > 0.5  # the reported point is on the chosen person
         assert p.render().shape == (192, 320, 3)
         p.click(*_centroid(a))  # clicking again unchooses
-        assert p.selection() is None
+        assert p.selection().points == []
         p.load(30)
         assert p.index == 30 and not p.selected
     finally:
@@ -299,6 +299,25 @@ def test_video_with_selection_greens_the_bystander(tmp_path):
         assert db > 30, (i, db)  # bystander: graded like the background
 
 
+def test_video_with_nobody_chosen_greens_everyone(tmp_path):
+    from sandevistan.timeline import Schedule
+    from sandevistan.video import process_video
+
+    src, dst = tmp_path / "in.mp4", tmp_path / "out.mp4"
+    unions, truth = _two_person_clip(src)
+    seg = OracleSegmenter()
+    seg.queue = list(unions)
+    process_video(src, dst, Schedule.from_ranges("0-end"), EffectConfig(transition=0.1), seg, quiet=True,
+                  selection=Selection([], time=1.0))  # the time doesn't matter: nobody, from the start
+    out_cap, src_cap = cv2.VideoCapture(str(dst)), cv2.VideoCapture(str(src))
+    outs = [out_cap.read()[1] for _ in range(len(unions))]
+    srcs = [src_cap.read()[1] for _ in range(len(unions))]
+    for i in (10, 40):
+        for m in truth[i]:
+            c = _core(m, 2)
+            assert np.abs(outs[i][c].astype(float) - srcs[i][c].astype(float)).mean() > 30, i
+
+
 def test_cli_parses_targets():
     from sandevistan.cli import build_parser
 
@@ -309,6 +328,8 @@ def test_cli_parses_targets():
         build_parser().parse_args(["video", "x.mp4", "--always", "--target", "400,300"])
     with pytest.raises(SystemExit):
         build_parser().parse_args(["video", "x.mp4", "--always", "--pick", "--target", "0.4,0.6"])
+    assert build_parser().parse_args(["video", "x.mp4", "--always", "--nobody"]).nobody
+    assert Selection([], 0.0).as_args() == "--nobody"
 
 
 def test_bystander_is_painted_over_afterimages_left_while_merged():
