@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Live demo · Recreating the Sandevistan</title>
+  <meta name="description" content="The Sandevistan effect live on your webcam: afterimage trail, green world and slowed-down time, running in your browser.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Orbitron:wght@700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="demo.css">
+</head>
+<body>
+
+<header class="bar">
+  <a class="back" href="../">&larr; Project page</a>
+  <span class="title">SANDEVISTAN <b>LIVE</b></span>
+  <span class="fps" id="fps"></span>
+</header>
+
+<div class="layout">
+  <main class="stage" id="stage">
+    <canvas id="out"></canvas>
+    <video id="cam" playsinline muted></video>
+
+    <div class="hud" id="hud" hidden>
+      <div class="state" id="state">STANDBY</div>
+      <div class="heat" id="heatWrap"><span>HEAT</span><div class="heat-bar"><i id="heat"></i></div></div>
+      <div class="speed" id="speedLabel"></div>
+      <div class="rec" id="recBadge" hidden>&#9679; REC</div>
+    </div>
+
+    <div class="intro" id="intro">
+      <div class="intro-card">
+        <p class="kicker">Runs entirely in your browser</p>
+        <h1>Sandevistan <span>live</span></h1>
+        <p>Step back so the camera sees you, press <kbd>Space</kbd> and move. Your afterimages trail behind you while the world turns green and slows down.</p>
+        <button class="btn primary" id="start">Enable camera</button>
+        <p class="fine">Your video is processed on your device and never uploaded. The first start downloads the segmentation model (~16 MB).</p>
+        <p class="error" id="error" hidden></p>
+      </div>
+    </div>
+
+    <button class="engage" id="engage" hidden>ENGAGE <kbd>Space</kbd></button>
+  </main>
+
+  <aside class="panel" id="panel">
+    <section>
+      <h2>Capture</h2>
+      <div class="row">
+        <button class="btn small" id="rec">&#9679; Record</button>
+        <button class="btn small" id="shot">Snapshot</button>
+        <button class="btn small" id="fullscreen">Fullscreen</button>
+      </div>
+      <label class="select" hidden>Camera<select id="camSelect"></select></label>
+    </section>
+
+    <div id="controls"></div>
+
+    <section class="keys">
+      <h2>Keys</h2>
+      <p class="hint"><kbd>Space</kbd> engage &middot; <kbd>T</kbd> world speed &middot; <kbd>S</kbd> trail style &middot; <kbd>C</kbd> clear trail
+        &middot; <kbd>M</kbd> mirror &middot; <kbd>H</kbd> HUD &middot; <kbd>F</kbd> fullscreen &middot; <kbd>R</kbd> record</p>
+      <p class="hint">Settings are saved in this browser.</p>
+    </section>
+  </aside>
+</div>
+
+<script type="module" src="demo.js"></script>
+</body>
+</html>

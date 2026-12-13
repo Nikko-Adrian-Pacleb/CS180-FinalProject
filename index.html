@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recreating the Sandevistan · CS 180 Final Project</title>
+  <meta name="description" content="A CS 180 final project: the Sandevistan effect from Cyberpunk: Edgerunners, recreated with person segmentation, homographies and optical flow. Live in your browser.">
+  <meta property="og:title" content="Recreating the Sandevistan">
+  <meta property="og:description" content="Afterimage trails and slowed-down time, from any video or live from a webcam.">
+  <meta property="og:image" content="media/dsc_9093.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Paste the YouTube video id of the full presentation here, e.g. "dQw4w9WgXcQ".
+    window.PRESENTATION_YOUTUBE_ID = "";
+  </script>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top">SANDEVISTAN // CS180</a>
+    <ul>
+      <li><a href="#video">Video</a></li>
+      <li><a href="#problem">Problem</a></li>
+      <li><a href="#method">Method</a></li>
+      <li><a href="#results">Results</a></li>
+      <li><a href="#timebend">Time bend</a></li>
+      <li><a href="#insights">Insights</a></li>
+      <li><a class="cta" href="demo/">Live demo</a></li>
+    </ul>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <video src="media/dsc_9093.mp4" poster="media/dsc_9093.jpg" autoplay muted loop playsinline></video>
+  <div class="wrap">
+    <p class="kicker">CS 180 · Final Project · Fall 2026</p>
+    <h1>Recreating the <em>Sandevistan</em></h1>
+    <p class="authors"><span>Victor Li</span><span>Nikko Adrian Pacleb</span><span>Howard Yao</span><span>Eric Vo</span></p>
+    <p class="course">CS 180: Intro to Computer Vision and Computational Photography, UC Berkeley</p>
+    <div class="buttons">
+      <a class="btn primary" href="demo/">&#9655; Try it live</a>
+      <a class="btn" href="#video">Watch the video</a>
+      <a class="btn" href="https://github.com/Nikko-Adrian-Pacleb/CS180-FinalProject">Code on GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<!-- ============================================================ VIDEO -->
+<section id="video">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">00</span><h2>Presentation</h2></div>
+    <div class="media embed" id="presentation">
+      <div class="placeholder">
+        <div><strong>Video coming soon</strong>The full presentation will be embedded here.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================== PROBLEM -->
+<section id="problem">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">01</span><h2>The problem</h2></div>
+    <div class="cols wide-left">
+      <div class="prose">
+        <p class="lede">In <i>Cyberpunk: Edgerunners</i>, the Sandevistan is an implant that lets its user move so fast the world seems to stop. On screen it reads as a ribbon of neon afterimages trailing behind the character, over a world washed in green.</p>
+        <p>Fans recreate the look in live action, but the usual way is manual VFX: rotoscoping the person out of every frame, then duplicating, tinting and offsetting the cutouts by hand in an editor. It takes hours per shot, falls apart as soon as the camera moves, and can't be done live.</p>
+        <p>We wanted to make the effect <b>automatic</b>: take any ordinary video, or a live webcam, and produce the trail, the green world and even the slowed-down time on its own, with no hand masking, a moving camera allowed, and fast enough to perform in front of.</p>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0">Goals</h3>
+        <ul class="clean">
+          <li>No training data: only pre-trained models and the input footage</li>
+          <li>Works on a handheld, moving camera</li>
+          <li>Two front ends: live camera and recorded video</li>
+          <li>Time bending: the person stays real-time, the world slows down</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =========================================================== METHOD -->
+<section id="method">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">02</span><h2>How it works</h2></div>
+    <div class="cols">
+      <div class="prose">
+        <p>Our replication of the Sandevistan comes in two formats: a <b>live version</b> that runs on the camera feed for live reenactments, and a <b>CLI</b> that applies the effect to pre-recorded videos at chosen timestamps (<code>uv run sandevistan video clip.mp4 --ranges "2-5.5"</code>).</p>
+        <p>In both, we extract the person from each frame with MediaPipe's pre-trained <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter">image segmenter</a>, which separates the person's pixels from the background. Then we periodically stamp their cutout as colored afterimages behind the live person, while the rest of the frame is graded green.</p>
+        <p>So the afterimages don't slide off the background when the camera moves, we align them to the scene with a <b>homography</b>: we extract corners in the background, track each with Lucas–Kanade optical flow, and fit the camera's motion with RANSAC, the same tools as our mosaics project. Every frame the whole trail is warped by that homography, so old afterimages stay where they were in the world.</p>
+        <p>Our approach needs no collected data: only pre-trained models and the input video or live feed.</p>
+      </div>
+      <figure>
+        <div class="pipeline panel" aria-label="Pipeline diagram">
+          <div class="row">
+            <div class="node io"><b>Live mode</b><small>Camera, Space toggles</small></div>
+            <div class="node io"><b>Video mode</b><small>File, --ranges / --toggles</small></div>
+          </div>
+          <div class="arrow">&#8595;</div>
+          <div class="node"><b>MediaPipe segmentation</b><small>Person mask, every frame</small></div>
+          <div class="arrow">&#8595;</div>
+          <div class="group">
+            <p class="group-label">camera motion: keeps the trail fixed to the background</p>
+            <div class="row three">
+              <div class="node"><b>Corners</b><small>Background only</small></div>
+              <div class="node"><b>Optical flow</b><small>Lucas–Kanade</small></div>
+              <div class="node"><b>RANSAC</b><small>Homography H</small></div>
+            </div>
+          </div>
+          <div class="arrow">&#8595;</div>
+          <div class="node"><b>Stamp afterimage</b><small>Tinted cutout, trail warped by H</small></div>
+          <div class="arrow">&#8595;</div>
+          <div class="node"><b>Composite</b><small>Green world, trail, live person on top</small></div>
+          <div class="arrow">&#8595;</div>
+          <div class="row">
+            <div class="node io"><b>Window</b><small>Optional recording</small></div>
+            <div class="node io"><b>MP4 file</b><small>Original audio copied</small></div>
+          </div>
+        </div>
+      </figure>
+    </div>
+
+    <h3>The trail</h3>
+    <div class="cols">
+      <div class="prose">
+        <p>Instead of keeping a handful of snapshots, which leave gaps and jump in color when the person moves fast, every frame lays a tinted copy of the person into one premultiplied RGBA buffer and the whole buffer fades exponentially in <i>time</i>, so the trail looks the same at any frame rate:</p>
+        <div class="eq">$$B \leftarrow 0.5^{\Delta t / h}\, B, \qquad B \leftarrow \alpha\, S + (1-\alpha)\, B$$</div>
+        <p>Here <i>S</i> is the stamp (the person's shading times a palette color, plus a thin colored rim), <i>α</i> its opacity and <i>h</i> the trail's half-life. The color is a smooth function of time, so consecutive afterimages blend into a rainbow. When the person moves more than a few pixels between frames, we synthesize in-between stamps along their optical flow, so fast motion still draws one continuous ribbon.</p>
+      </div>
+      <div class="prose">
+        <p>A few details make it hold up on real footage:</p>
+        <ul class="clean">
+          <li><b>Mask refinement.</b> The raw mask is blended with the previous one, weighted by how much they disagree: flicker averages out, but a moving arm is taken from the new frame at once, so the mask never lags. A guided filter snaps the edge to the image and a slight dilation hides green fringes.</li>
+          <li><b>Glow.</b> A blurred copy of the visible trail is screen-blended on top for the neon bloom.</li>
+          <li><b>Smooth toggling.</b> The effect fades in and out over ~0.45 s with smoothstep easing instead of snapping.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================== RESULTS -->
+<section id="results">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">03</span><h2>Results</h2></div>
+    <p class="prose muted">All clips were rendered with our CLI from footage we shot ourselves. Videos play when scrolled into view.</p>
+    <div class="gallery">
+      <figure>
+        <div class="media"><video data-src="media/dsc_9083.mp4" poster="media/dsc_9083.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Dash.</b> A full-body run leaves one continuous ribbon.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9076.mp4" poster="media/dsc_9076.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Head turn.</b> The close-up from the show, on our own faces.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9091.mp4" poster="media/dsc_9091.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Fall.</b> Fast, tumbling motion through the frame.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9089.mp4" poster="media/dsc_9089.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Kick.</b> A foot flying at the lens.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9086.mp4" poster="media/dsc_9086.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Rush.</b> Charging straight at the camera.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9074.mp4" poster="media/dsc_9074.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Punch.</b> A two-person exchange.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================= FEATURES -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">04</span><h2>Additional features</h2></div>
+
+    <div class="cols">
+      <div class="prose">
+        <h3 style="margin-top:0">Moving trail</h3>
+        <p>A CLI option (<code>--trail-right</code>) makes the afterimages drift across the frame at a constant speed. We added it to recreate a specific scene: David standing on a moving vehicle while his trail of afterimages streams out behind him, as if the world were rushing past a camera travelling with him.</p>
+      </div>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9093.mp4" poster="media/dsc_9093.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>--trail-right.</b> The trail drifts right while the person stays put.</figcaption>
+      </figure>
+    </div>
+
+    <div class="cols" style="margin-top:48px">
+      <div class="prose">
+        <h3 style="margin-top:0">Person selector</h3>
+        <p>For recorded videos, <code>--pick</code> opens a window to click the people who should get the effect; everyone else is treated as background. Distinct people are the disjoint blobs in the segmentation mask, and their identity is kept from frame to frame with a mix of optical flow and color-histogram matching. You can scrub through the video to pick people who only appear mid-clip.</p>
+        <p class="muted">Caveat: overlapping people merge into one blob, so when they cross the effect can briefly jump between them.</p>
+      </div>
+      <figure>
+        <div class="media"><img src="media/picker.jpg" alt="The person picker window with two people outlined and numbered" loading="lazy"></div>
+        <figcaption><b>The picker.</b> Each detected person is outlined and numbered; click to choose.</figcaption>
+      </figure>
+    </div>
+
+    <div class="gallery" style="margin-top:28px">
+      <figure>
+        <div class="media"><video data-src="media/dsc_9073.mp4" poster="media/dsc_9073.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>One fighter enhanced.</b> Only the chosen person leaves a trail.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9080.mp4" poster="media/dsc_9080.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>In a crowd.</b> The others stay part of the background.</figcaption>
+      </figure>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9082.mp4" poster="media/dsc_9082.jpg" muted loop playsinline preload="none"></video></div>
+        <figcaption><b>Walking past.</b> The trail passes behind the people in front.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== TIME BEND -->
+<section id="timebend">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">05</span><h2>Time bend: the world slows down, we don't</h2></div>
+    <div class="prose">
+      <p class="lede">The afterimage trail copied the look, so we added the slow motion. While the effect is on, everything except the person plays at &frac14; speed, and the person and their trail stay in real time. When it turns off, the world fast-forwards to catch up and is back in the present just as the fade ends.</p>
+      <p>It is the same kind of shot as bullet time in films, where a character moves through a frozen world. We do it from a single moving camera, live, with ideas from this class.</p>
+    </div>
+
+    <figure style="margin:30px 0 10px">
+      <div class="media"><video data-src="media/timebend_45-53s.mp4" poster="media/timebend_45-53s.jpg" muted loop playsinline preload="none"></video></div>
+      <figcaption><b>Left: original. Right: time bend.</b> The pedestrian walks at full speed with a trail, while the motorcycle and SUV crawl at &frac14; speed.</figcaption>
+    </figure>
+
+    <h3>How it works</h3>
+    <p class="prose">The person and the trail always come from the live frame. Time bend only changes the background: instead of the current frame, we show the world as it looked a moment ago, redrawn from where the camera is now. That takes four steps.</p>
+
+    <ol class="steps prose">
+      <li>
+        <h4>A second clock for the world</h4>
+        <p>We track the lag <i>ℓ</i>, how many seconds the world is behind us. While the effect is on, it grows every frame, and we show the world at time <i>τ</i>:</p>
+        <div class="eq">$$\ell \leftarrow \min\!\big(\ell + k\,(1-s)\,\Delta t,\ \ell_{\max}\big), \qquad \tau = t - \ell$$</div>
+        <p><i>s</i> = 0.25 is the world's speed, <i>Δt</i> the time since the last frame, and <i>k</i> rises smoothly from 0 to 1 as the effect fades in, so the world eases into slow motion. When the effect turns off, the lag shrinks along with the fade-out, so the world catches up exactly when the fade ends. The lag is capped at 4 s (about 250 MB of frames at 960×540); reaching the cap <b>overheats</b> the Sandevistan, which shuts off until the world has caught up. A heat bar shows how close you are.</p>
+      </li>
+      <li>
+        <h4>Keep old frames lined up with the moving camera</h4>
+        <p>We store the last few seconds of frames. Every frame we already measure the camera's motion since the previous one as a homography <i>H</i>. Each stored frame <i>i</i> keeps a homography <i>T<sub>i</sub></i> into the current view, and every frame we chain the new motion onto all of them:</p>
+        <div class="eq">$$T_i \leftarrow H\,T_i$$</div>
+        <p>So any old frame can be redrawn in today's view with a single perspective warp.</p>
+      </li>
+      <li>
+        <h4>Fill in the moments between frames</h4>
+        <p>At &frac14; speed each real frame has to cover about four output frames. We take the stored frames <i>A</i> and <i>B</i> on either side of <i>τ</i>, how far between them it falls (<i>f</i>, from 0 to 1), and the dense optical flow <i>u</i> from A to B (DIS), slide each part of the way along the flow and blend them, like a morph:</p>
+        <div class="eq">$$W_\tau(\mathbf{x}) = (1-f)\,A\big(\mathbf{x} - f\,\mathbf{u}\big) + f\,B\big(\mathbf{x} + (1-f)\,\mathbf{u}\big)$$</div>
+        <p>A moving ball lands in between instead of showing up twice.</p>
+      </li>
+      <li>
+        <h4>Erase our own ghost</h4>
+        <p>Old frames still contain an old copy of us. Every stored frame keeps its person mask, so we grow that area a little, soften its edges, and fill it from the live frame, which shows what is there now. Wherever we still stand, the live person is drawn on top anyway. Last, the slowed world gets what the live frame used to get: the green grade, the trail and the live person over everything.</p>
+      </li>
+    </ol>
+
+    <figure style="margin:10px 0 30px">
+      <div class="media"><video data-src="media/timebend_30-40s.mp4" poster="media/timebend_30-40s.jpg" muted loop playsinline preload="none"></video></div>
+      <figcaption><b>Only one person in real time.</b> Combined with the person selector: the hooded pedestrian keeps full speed while the other pedestrian and the bus slow down.</figcaption>
+    </figure>
+
+    <h3>Techniques we used</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Technique</th><th>What it does in time bend</th><th>Code</th></tr></thead>
+        <tbody>
+          <tr><td>World clock with smoothstep easing</td><td>Tracks how far behind the world is; makes the slow-down and catch-up smooth</td><td>Ours: <code>timewarp.py</code>, <code>timeline.py</code></td></tr>
+          <tr><td>Frame buffer</td><td>Keeps up to 4 s of frames, each with its person mask</td><td>Ours: <code>timewarp.py</code></td></tr>
+          <tr><td>Corner tracking (Lucas–Kanade) + RANSAC</td><td>Measures how the camera moved between frames</td><td>OpenCV, in <code>motion.py</code></td></tr>
+          <tr><td>Homography chaining</td><td>Keeps every stored frame lined up with the current view</td><td>Ours: <code>timewarp.py</code></td></tr>
+          <tr><td>Perspective warp, bilinear interpolation</td><td>Redraws an old frame from the current camera</td><td>OpenCV <code>warpPerspective</code></td></tr>
+          <tr><td>DIS optical flow</td><td>Finds where each pixel moved between two frames</td><td>OpenCV</td></tr>
+          <tr><td>Flow-based frame interpolation</td><td>Makes the moments between real frames</td><td>Ours, with OpenCV <code>remap</code></td></tr>
+          <tr><td>Mask growing, feathering, blending</td><td>Removes our ghost from the slowed world</td><td>Ours, with OpenCV</td></tr>
+          <tr><td>Person segmentation</td><td>Finds the person in every frame</td><td>MediaPipe, in <code>segmentation.py</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Limitations</h3>
+    <ul class="clean prose">
+      <li>Only people stay in real time. Shadows and things we hold or touch stay in the slow world, so our shadow lags behind us.</li>
+      <li>The spot we fill from the live frame runs at normal speed, so something moving through it shows up at its real-time position.</li>
+      <li>Small, fast objects (more than about 12–15 px of motion per frame) move too far for the optical flow, so they cross-fade instead of gliding.</li>
+      <li>One homography per frame assumes the camera mostly turns in place or the scene is flat. Walking with the camera through a 3D scene makes near and far things drift apart.</li>
+      <li>After a long slowdown, the catch-up replays up to 4 seconds in under half a second, so it can look choppy.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ========================================================= INSIGHTS -->
+<section id="insights">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-num">06</span><h2>Unique insights</h2></div>
+    <div class="insights">
+      <div class="panel insight">
+        <h4>Anchor the trail to the world, not the screen</h4>
+        <p>Treating the trail as something that lives in the scene, and warping it by the camera's homography every frame, is what makes it survive a handheld camera. It is the mosaicing idea run continuously: chain frame-to-frame homographies instead of solving for each image once.</p>
+      </div>
+      <div class="panel insight">
+        <h4>Fade in time, not in frames</h4>
+        <p>A single accumulation buffer with exponential decay in seconds makes the trail look the same at 5 fps on a laptop and 60 fps on a GPU, and interpolating stamps along optical flow turns separate copies into one continuous ribbon.</p>
+      </div>
+      <div class="panel insight">
+        <h4>Give the person and the world separate clocks</h4>
+        <p>Bullet time usually needs a camera rig. Splitting the frame into a real-time person and a buffered, reprojected world gets the same effect from one moving camera, with the overheat limit falling straight out of the memory budget.</p>
+      </div>
+      <div class="panel insight">
+        <h4>Masks need memory, but not lag</h4>
+        <p>Per-frame segmentation flickers. Blending with the previous mask only where the two agree removes flicker without making fast limbs lag, which matters more than raw mask quality for a clean composite.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= DEMO -->
+<section id="demo">
+  <div class="wrap">
+    <div class="demo-cta">
+      <div>
+        <p class="kicker">Runs in your browser</p>
+        <h2>Try the Sandevistan live</h2>
+        <p style="margin-top:16px">Our live demo rebuilds the effect in WebGL: person segmentation with MediaPipe on your GPU, the afterimage trail, the green world and time bend with a heat bar. Press <kbd>Space</kbd> to engage. Your camera feed never leaves your device.</p>
+        <div class="buttons"><a class="btn primary" href="demo/">&#9655; Launch live demo</a></div>
+      </div>
+      <figure>
+        <div class="media"><video data-src="media/dsc_9083.mp4" poster="media/dsc_9083.jpg" muted loop playsinline preload="none"></video></div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div><b style="color:var(--text)">Victor Li, Nikko Adrian Pacleb, Howard Yao, Eric Vo</b> · CS 180, UC Berkeley, Fall 2026</div>
+    <div>Built with <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter">MediaPipe</a>, <a href="https://opencv.org/">OpenCV</a> and NumPy. Source on <a href="https://github.com/Nikko-Adrian-Pacleb/CS180-FinalProject">GitHub</a>.</div>
+    <div>A student fan project, not affiliated with CD PROJEKT RED, Studio Trigger or Netflix. <i>Cyberpunk: Edgerunners</i> is their property.</div>
+  </div>
+</footer>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+  onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true}]})"></script>
+<script src="main.js"></script>
+</body>
+</html>
